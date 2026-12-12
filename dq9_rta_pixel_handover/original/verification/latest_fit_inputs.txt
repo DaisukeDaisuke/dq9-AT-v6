@@ -1,0 +1,7 @@
+78000: 95 labelled/history frames ready
+98800: 89 labelled/history frames ready
+160000: 70 labelled/history frames ready
+190000: 24 labelled/history frames ready
+195000: 155 labelled/history frames ready
+Editable fit tree: /tmp/repro-clean-check/editable-fit
+Run scale_repair.py and adapt_species.py in /tmp/repro-clean-check/editable-fit/mnt/data/dq9_roi_repair

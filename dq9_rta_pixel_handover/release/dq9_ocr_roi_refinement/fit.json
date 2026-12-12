@@ -1,0 +1,23 @@
+{
+  "lambda": 0.001,
+  "scales": {
+    "16": {
+      "positive": 4,
+      "negative": 1520,
+      "delta_l2": 0.0
+    },
+    "32": {
+      "positive": 4,
+      "negative": 1520,
+      "delta_l2": 0.0
+    },
+    "64": {
+      "positive": 5,
+      "negative": 1520,
+      "delta_l2": 1.2993438441110678
+    }
+  },
+  "base_sha256": "11e47d3293fcb3878088e03a8681a0e070bd2d048f76fec4490c08dc1c5ecbcc",
+  "new_sha256": "da020c87f6945ac66740d2509fe82f145caa986b1f306cbbf13d112a4cd8377f",
+  "gradient_updates": 0
+}

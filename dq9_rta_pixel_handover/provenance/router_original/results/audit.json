@@ -1,0 +1,955 @@
+[
+  {
+    "line": 7,
+    "start": 14,
+    "end": 45,
+    "expected": null,
+    "label_hex": null,
+    "valid": true,
+    "source": "0:14~45",
+    "samples": 62,
+    "confirmed_names": {
+      "ウォルロ地方": 58
+    },
+    "table_ids": [
+      12,
+      14,
+      15
+    ],
+    "player_ground_table_ids": [
+      12,
+      14,
+      15
+    ],
+    "ground_samples": 58,
+    "ground_includes_label": null,
+    "exact_samples": null,
+    "includes_label": null,
+    "usable_samples": 58,
+    "unknown_samples": 4,
+    "settlement_samples": 0
+  },
+  {
+    "line": 8,
+    "start": 48,
+    "end": 72,
+    "expected": null,
+    "label_hex": null,
+    "valid": true,
+    "source": "48~1:12",
+    "samples": 48,
+    "confirmed_names": {
+      "ウォルロ地方": 44
+    },
+    "table_ids": [
+      12,
+      14,
+      15
+    ],
+    "player_ground_table_ids": [
+      12,
+      14,
+      15
+    ],
+    "ground_samples": 44,
+    "ground_includes_label": null,
+    "exact_samples": null,
+    "includes_label": null,
+    "usable_samples": 44,
+    "unknown_samples": 4,
+    "settlement_samples": 0
+  },
+  {
+    "line": 10,
+    "start": 73,
+    "end": 85,
+    "expected": null,
+    "label_hex": null,
+    "valid": true,
+    "source": "1:13~1:25",
+    "samples": 24,
+    "confirmed_names": {
+      "キサゴナいせき　Ｂ２Ｆ": 22
+    },
+    "table_ids": [
+      33
+    ],
+    "player_ground_table_ids": [],
+    "ground_samples": 0,
+    "ground_includes_label": null,
+    "exact_samples": null,
+    "includes_label": null,
+    "usable_samples": 22,
+    "unknown_samples": 2,
+    "settlement_samples": 0
+  },
+  {
+    "line": 11,
+    "start": 150,
+    "end": 158,
+    "expected": null,
+    "label_hex": null,
+    "valid": true,
+    "source": "2:30~2:38",
+    "samples": 16,
+    "confirmed_names": {
+      "キサゴナいせき　Ｂ２Ｆ": 13
+    },
+    "table_ids": [
+      33
+    ],
+    "player_ground_table_ids": [],
+    "ground_samples": 0,
+    "ground_includes_label": null,
+    "exact_samples": null,
+    "includes_label": null,
+    "usable_samples": 13,
+    "unknown_samples": 3,
+    "settlement_samples": 0
+  },
+  {
+    "line": 12,
+    "start": 174,
+    "end": 175,
+    "expected": null,
+    "label_hex": null,
+    "valid": true,
+    "source": "2:54~2:55",
+    "samples": 2,
+    "confirmed_names": {},
+    "table_ids": [],
+    "player_ground_table_ids": [],
+    "ground_samples": 0,
+    "ground_includes_label": null,
+    "exact_samples": null,
+    "includes_label": null,
+    "usable_samples": 0,
+    "unknown_samples": 2,
+    "settlement_samples": 0
+  },
+  {
+    "line": 14,
+    "start": 177,
+    "end": 191,
+    "expected": null,
+    "label_hex": null,
+    "valid": true,
+    "source": "2:57~3:11",
+    "samples": 28,
+    "confirmed_names": {
+      "キサゴナいせき　Ｂ１Ｆ": 25
+    },
+    "table_ids": [
+      34
+    ],
+    "player_ground_table_ids": [],
+    "ground_samples": 0,
+    "ground_includes_label": null,
+    "exact_samples": null,
+    "includes_label": null,
+    "usable_samples": 25,
+    "unknown_samples": 3,
+    "settlement_samples": 0
+  },
+  {
+    "line": 15,
+    "start": 190,
+    "end": 212,
+    "expected": null,
+    "label_hex": null,
+    "valid": true,
+    "source": "3:10~3:32",
+    "samples": 44,
+    "confirmed_names": {
+      "キサゴナいせき　Ｂ１Ｆ": 4
+    },
+    "table_ids": [
+      34
+    ],
+    "player_ground_table_ids": [],
+    "ground_samples": 0,
+    "ground_includes_label": null,
+    "exact_samples": null,
+    "includes_label": null,
+    "usable_samples": 4,
+    "unknown_samples": 40,
+    "settlement_samples": 0
+  },
+  {
+    "line": 17,
+    "start": 236,
+    "end": 268,
+    "expected": null,
+    "label_hex": null,
+    "valid": true,
+    "source": "3:56~4:28",
+    "samples": 64,
+    "confirmed_names": {
+      "ウォルロ地方": 58
+    },
+    "table_ids": [
+      12,
+      14,
+      15
+    ],
+    "player_ground_table_ids": [
+      12,
+      14,
+      15
+    ],
+    "ground_samples": 58,
+    "ground_includes_label": null,
+    "exact_samples": null,
+    "includes_label": null,
+    "usable_samples": 58,
+    "unknown_samples": 6,
+    "settlement_samples": 0
+  },
+  {
+    "line": 19,
+    "start": 280,
+    "end": 300,
+    "expected": null,
+    "label_hex": null,
+    "valid": true,
+    "source": "4:40~5:00",
+    "samples": 40,
+    "confirmed_names": {
+      "西セントシュタイン": 35
+    },
+    "table_ids": [
+      0,
+      2,
+      3
+    ],
+    "player_ground_table_ids": [
+      0,
+      2
+    ],
+    "ground_samples": 35,
+    "ground_includes_label": null,
+    "exact_samples": null,
+    "includes_label": null,
+    "usable_samples": 35,
+    "unknown_samples": 5,
+    "settlement_samples": 0
+  },
+  {
+    "line": 20,
+    "start": 306,
+    "end": 322,
+    "expected": null,
+    "label_hex": null,
+    "valid": true,
+    "source": "5:06~5:22",
+    "samples": 32,
+    "confirmed_names": {
+      "西セントシュタイン": 27
+    },
+    "table_ids": [
+      0,
+      2,
+      3
+    ],
+    "player_ground_table_ids": [
+      0,
+      2,
+      3
+    ],
+    "ground_samples": 27,
+    "ground_includes_label": null,
+    "exact_samples": null,
+    "includes_label": null,
+    "usable_samples": 27,
+    "unknown_samples": 5,
+    "settlement_samples": 0
+  },
+  {
+    "line": 23,
+    "start": 324,
+    "end": 337,
+    "expected": null,
+    "label_hex": null,
+    "valid": true,
+    "source": "5:24~5:37",
+    "samples": 26,
+    "confirmed_names": {
+      "エラフィタ地方": 23
+    },
+    "table_ids": [
+      293,
+      294,
+      295,
+      296
+    ],
+    "player_ground_table_ids": [
+      293,
+      294
+    ],
+    "ground_samples": 23,
+    "ground_includes_label": null,
+    "exact_samples": null,
+    "includes_label": null,
+    "usable_samples": 23,
+    "unknown_samples": 3,
+    "settlement_samples": 0
+  },
+  {
+    "line": 25,
+    "start": 337,
+    "end": 343,
+    "expected": null,
+    "label_hex": null,
+    "valid": true,
+    "source": "5:37~5:43",
+    "samples": 12,
+    "confirmed_names": {
+      "エラフィタ地方": 12
+    },
+    "table_ids": [
+      293,
+      294,
+      295,
+      296
+    ],
+    "player_ground_table_ids": [
+      293,
+      294,
+      295
+    ],
+    "ground_samples": 12,
+    "ground_includes_label": null,
+    "exact_samples": null,
+    "includes_label": null,
+    "usable_samples": 12,
+    "unknown_samples": 0,
+    "settlement_samples": 0
+  },
+  {
+    "line": 26,
+    "start": 389,
+    "end": 397,
+    "expected": null,
+    "label_hex": null,
+    "valid": true,
+    "source": "6:29~6:37",
+    "samples": 16,
+    "confirmed_names": {
+      "エラフィタ地方": 10
+    },
+    "table_ids": [
+      4,
+      6,
+      7,
+      293,
+      294,
+      295,
+      296
+    ],
+    "player_ground_table_ids": [
+      295
+    ],
+    "ground_samples": 4,
+    "ground_includes_label": null,
+    "exact_samples": null,
+    "includes_label": null,
+    "usable_samples": 9,
+    "unknown_samples": 6,
+    "settlement_samples": 0
+  },
+  {
+    "line": 27,
+    "start": 422,
+    "end": 428,
+    "expected": null,
+    "label_hex": null,
+    "valid": true,
+    "source": "7:02~7:08",
+    "samples": 12,
+    "confirmed_names": {
+      "エラフィタ地方": 7
+    },
+    "table_ids": [
+      4,
+      6,
+      7,
+      293,
+      294,
+      295,
+      296
+    ],
+    "player_ground_table_ids": [
+      4,
+      6,
+      295
+    ],
+    "ground_samples": 7,
+    "ground_includes_label": null,
+    "exact_samples": null,
+    "includes_label": null,
+    "usable_samples": 7,
+    "unknown_samples": 5,
+    "settlement_samples": 0
+  },
+  {
+    "line": 28,
+    "start": 468,
+    "end": 466,
+    "expected": null,
+    "label_hex": null,
+    "valid": false,
+    "source": "7:48~7:46",
+    "status": "invalid-reversed-range"
+  },
+  {
+    "line": 30,
+    "start": 477,
+    "end": 483,
+    "expected": null,
+    "label_hex": null,
+    "valid": true,
+    "source": "7:57~8:03",
+    "samples": 12,
+    "confirmed_names": {
+      "エラフィタ地方": 8
+    },
+    "table_ids": [
+      4,
+      6,
+      7,
+      293,
+      294,
+      295,
+      296
+    ],
+    "player_ground_table_ids": [
+      4,
+      6,
+      293,
+      294,
+      295
+    ],
+    "ground_samples": 8,
+    "ground_includes_label": null,
+    "exact_samples": null,
+    "includes_label": null,
+    "usable_samples": 8,
+    "unknown_samples": 4,
+    "settlement_samples": 0
+  },
+  {
+    "line": 33,
+    "start": 516,
+    "end": 519,
+    "expected": 6,
+    "label_hex": "0x6",
+    "valid": true,
+    "source": "8:36~8:39",
+    "samples": 6,
+    "confirmed_names": {
+      "エラフィタ地方": 1
+    },
+    "table_ids": [
+      4,
+      6,
+      7,
+      293,
+      294,
+      295,
+      296
+    ],
+    "player_ground_table_ids": [
+      4,
+      6,
+      293,
+      294
+    ],
+    "ground_samples": 1,
+    "ground_includes_label": 1,
+    "exact_samples": 0,
+    "includes_label": 1,
+    "usable_samples": 1,
+    "unknown_samples": 5,
+    "settlement_samples": 0
+  },
+  {
+    "line": 35,
+    "start": 529,
+    "end": 547,
+    "expected": null,
+    "label_hex": null,
+    "valid": true,
+    "source": "8:49~9:07",
+    "samples": 36,
+    "confirmed_names": {
+      "西セントシュタイン": 34
+    },
+    "table_ids": [
+      0,
+      2,
+      3
+    ],
+    "player_ground_table_ids": [
+      0,
+      2
+    ],
+    "ground_samples": 34,
+    "ground_includes_label": null,
+    "exact_samples": null,
+    "includes_label": null,
+    "usable_samples": 34,
+    "unknown_samples": 2,
+    "settlement_samples": 0
+  },
+  {
+    "line": 36,
+    "start": 614,
+    "end": 635,
+    "expected": null,
+    "label_hex": null,
+    "valid": true,
+    "source": "10:14~10:35",
+    "samples": 42,
+    "confirmed_names": {
+      "西セントシュタイン": 28
+    },
+    "table_ids": [
+      0,
+      2,
+      3
+    ],
+    "player_ground_table_ids": [
+      0,
+      2,
+      3
+    ],
+    "ground_samples": 28,
+    "ground_includes_label": null,
+    "exact_samples": null,
+    "includes_label": null,
+    "usable_samples": 28,
+    "unknown_samples": 14,
+    "settlement_samples": 0
+  },
+  {
+    "line": 39,
+    "start": 644,
+    "end": 669,
+    "expected": 16,
+    "label_hex": "0x10",
+    "valid": true,
+    "source": "10:44~11:09",
+    "samples": 50,
+    "confirmed_names": {
+      "東ベクセリア地方": 48
+    },
+    "table_ids": [
+      16,
+      18,
+      19
+    ],
+    "player_ground_table_ids": [
+      16,
+      18,
+      19
+    ],
+    "ground_samples": 48,
+    "ground_includes_label": 37,
+    "exact_samples": 0,
+    "includes_label": 48,
+    "usable_samples": 48,
+    "unknown_samples": 2,
+    "settlement_samples": 0
+  },
+  {
+    "line": 42,
+    "start": 678,
+    "end": 693,
+    "expected": 18,
+    "label_hex": "0x12",
+    "valid": true,
+    "source": "11:18~11:33",
+    "samples": 30,
+    "confirmed_names": {
+      "東ベクセリア地方": 28
+    },
+    "table_ids": [
+      16,
+      18,
+      19
+    ],
+    "player_ground_table_ids": [
+      16,
+      18,
+      19
+    ],
+    "ground_samples": 28,
+    "ground_includes_label": 28,
+    "exact_samples": 0,
+    "includes_label": 28,
+    "usable_samples": 28,
+    "unknown_samples": 2,
+    "settlement_samples": 0
+  },
+  {
+    "line": 45,
+    "start": 694,
+    "end": 715,
+    "expected": 21,
+    "label_hex": "0x15",
+    "valid": true,
+    "source": "11:34~11:55",
+    "samples": 42,
+    "confirmed_names": {
+      "西ベクセリア地方": 34
+    },
+    "table_ids": [
+      20,
+      21,
+      22,
+      23,
+      281,
+      303,
+      304
+    ],
+    "player_ground_table_ids": [
+      20,
+      21,
+      22
+    ],
+    "ground_samples": 25,
+    "ground_includes_label": 25,
+    "exact_samples": 0,
+    "includes_label": 34,
+    "usable_samples": 34,
+    "unknown_samples": 8,
+    "settlement_samples": 0
+  },
+  {
+    "line": 48,
+    "start": 732,
+    "end": 888,
+    "expected": 30,
+    "label_hex": "0x1E",
+    "valid": true,
+    "source": "12:12~14:48",
+    "samples": 312,
+    "confirmed_names": {
+      "ふういんのほこら　１Ｆ": 157,
+      "西セントシュタイン": 5
+    },
+    "table_ids": [
+      0,
+      2,
+      3,
+      30
+    ],
+    "player_ground_table_ids": [
+      0,
+      2
+    ],
+    "ground_samples": 5,
+    "ground_includes_label": 0,
+    "exact_samples": 153,
+    "includes_label": 154,
+    "usable_samples": 159,
+    "unknown_samples": 150,
+    "settlement_samples": 0
+  },
+  {
+    "line": 51,
+    "start": 882,
+    "end": 902,
+    "expected": 0,
+    "label_hex": "0x0",
+    "valid": true,
+    "source": "14:42~15:02",
+    "samples": 40,
+    "confirmed_names": {
+      "西セントシュタイン": 31
+    },
+    "table_ids": [
+      0,
+      2,
+      3
+    ],
+    "player_ground_table_ids": [
+      0,
+      2
+    ],
+    "ground_samples": 31,
+    "ground_includes_label": 31,
+    "exact_samples": 0,
+    "includes_label": 31,
+    "usable_samples": 31,
+    "unknown_samples": 9,
+    "settlement_samples": 0
+  },
+  {
+    "line": 54,
+    "start": 910,
+    "end": 970,
+    "expected": 40,
+    "label_hex": "0x28",
+    "valid": true,
+    "source": "15:10~16:10(カットシーンあり)",
+    "samples": 120,
+    "confirmed_names": {
+      "アユルダーマとう": 74,
+      "ダーマ神殿": 4
+    },
+    "table_ids": [
+      40,
+      41,
+      42,
+      43,
+      283
+    ],
+    "player_ground_table_ids": [
+      40,
+      41,
+      42,
+      43,
+      283
+    ],
+    "ground_samples": 74,
+    "ground_includes_label": 60,
+    "exact_samples": 0,
+    "includes_label": 74,
+    "usable_samples": 74,
+    "unknown_samples": 42,
+    "settlement_samples": 4
+  },
+  {
+    "line": 57,
+    "start": 985,
+    "end": 994,
+    "expected": 48,
+    "label_hex": "0x30",
+    "valid": true,
+    "source": "16:25~16:34",
+    "samples": 18,
+    "confirmed_names": {
+      "ダーマの塔　１Ｆ": 12
+    },
+    "table_ids": [
+      48
+    ],
+    "player_ground_table_ids": [],
+    "ground_samples": 0,
+    "ground_includes_label": 0,
+    "exact_samples": 12,
+    "includes_label": 12,
+    "usable_samples": 12,
+    "unknown_samples": 6,
+    "settlement_samples": 0
+  },
+  {
+    "line": 60,
+    "start": 995,
+    "end": 999,
+    "expected": 49,
+    "label_hex": "0x31",
+    "valid": true,
+    "source": "16:35~16:39",
+    "samples": 8,
+    "confirmed_names": {
+      "ダーマの塔　２Ｆ": 5
+    },
+    "table_ids": [
+      49
+    ],
+    "player_ground_table_ids": [],
+    "ground_samples": 0,
+    "ground_includes_label": 0,
+    "exact_samples": 5,
+    "includes_label": 5,
+    "usable_samples": 5,
+    "unknown_samples": 3,
+    "settlement_samples": 0
+  },
+  {
+    "line": 63,
+    "start": 1000,
+    "end": 1014,
+    "expected": 50,
+    "label_hex": "0x32",
+    "valid": true,
+    "source": "16:40~16:54",
+    "samples": 28,
+    "confirmed_names": {
+      "ダーマの塔　３Ｆ": 23
+    },
+    "table_ids": [
+      50
+    ],
+    "player_ground_table_ids": [],
+    "ground_samples": 0,
+    "ground_includes_label": 0,
+    "exact_samples": 23,
+    "includes_label": 23,
+    "usable_samples": 23,
+    "unknown_samples": 5,
+    "settlement_samples": 0
+  },
+  {
+    "line": 66,
+    "start": 1015,
+    "end": 1031,
+    "expected": 51,
+    "label_hex": "0x33",
+    "valid": true,
+    "source": "16:55~17:11",
+    "samples": 32,
+    "confirmed_names": {
+      "ダーマの塔　４Ｆ": 28
+    },
+    "table_ids": [
+      51
+    ],
+    "player_ground_table_ids": [],
+    "ground_samples": 0,
+    "ground_includes_label": 0,
+    "exact_samples": 28,
+    "includes_label": 28,
+    "usable_samples": 28,
+    "unknown_samples": 4,
+    "settlement_samples": 0
+  },
+  {
+    "line": 69,
+    "start": 1032,
+    "end": 1038,
+    "expected": 52,
+    "label_hex": "0x34",
+    "valid": true,
+    "source": "17:12~17:18",
+    "samples": 12,
+    "confirmed_names": {
+      "ダーマの塔　５Ｆ": 8
+    },
+    "table_ids": [
+      52
+    ],
+    "player_ground_table_ids": [],
+    "ground_samples": 0,
+    "ground_includes_label": 0,
+    "exact_samples": 8,
+    "includes_label": 8,
+    "usable_samples": 8,
+    "unknown_samples": 4,
+    "settlement_samples": 0
+  },
+  {
+    "line": 72,
+    "start": 1039,
+    "end": 1046,
+    "expected": 53,
+    "label_hex": "0x35",
+    "valid": true,
+    "source": "17:19~17:26",
+    "samples": 14,
+    "confirmed_names": {
+      "ダーマの塔　６Ｆ": 10
+    },
+    "table_ids": [
+      53
+    ],
+    "player_ground_table_ids": [],
+    "ground_samples": 0,
+    "ground_includes_label": 0,
+    "exact_samples": 10,
+    "includes_label": 10,
+    "usable_samples": 10,
+    "unknown_samples": 4,
+    "settlement_samples": 0
+  },
+  {
+    "line": 75,
+    "start": 1053,
+    "end": 1070,
+    "expected": 16,
+    "label_hex": "0x10",
+    "valid": true,
+    "source": "17:33~17:50",
+    "samples": 34,
+    "confirmed_names": {
+      "東ベクセリア地方": 28
+    },
+    "table_ids": [
+      16,
+      18,
+      19
+    ],
+    "player_ground_table_ids": [
+      16,
+      18,
+      19
+    ],
+    "ground_samples": 28,
+    "ground_includes_label": 28,
+    "exact_samples": 0,
+    "includes_label": 28,
+    "usable_samples": 28,
+    "unknown_samples": 6,
+    "settlement_samples": 0
+  },
+  {
+    "line": 78,
+    "start": 1071,
+    "end": 1094,
+    "expected": 20,
+    "label_hex": "0x14",
+    "valid": true,
+    "source": "17:51~18:14",
+    "samples": 46,
+    "confirmed_names": {
+      "西ベクセリア地方": 35
+    },
+    "table_ids": [
+      20,
+      21,
+      22,
+      23,
+      281,
+      303,
+      304
+    ],
+    "player_ground_table_ids": [
+      20,
+      21,
+      22
+    ],
+    "ground_samples": 26,
+    "ground_includes_label": 26,
+    "exact_samples": 0,
+    "includes_label": 35,
+    "usable_samples": 35,
+    "unknown_samples": 11,
+    "settlement_samples": 0
+  },
+  {
+    "line": 81,
+    "start": 1100,
+    "end": 1261,
+    "expected": 30,
+    "label_hex": "0x1E",
+    "valid": true,
+    "source": "18:20~21:01",
+    "samples": 322,
+    "confirmed_names": {
+      "ふういんのほこら　１Ｆ": 145
+    },
+    "table_ids": [
+      30
+    ],
+    "player_ground_table_ids": [],
+    "ground_samples": 0,
+    "ground_includes_label": 0,
+    "exact_samples": 128,
+    "includes_label": 140,
+    "usable_samples": 140,
+    "unknown_samples": 177,
+    "settlement_samples": 0
+  }
+]

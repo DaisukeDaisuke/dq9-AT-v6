@@ -1,0 +1,82 @@
+[
+  {
+    "start": 130000,
+    "count": 600,
+    "capture_stride": 1,
+    "seconds": 8.268426542999805,
+    "crc_override": true,
+    "seed_from_checkpoint": true
+  },
+  {
+    "start": 135000,
+    "count": 600,
+    "capture_stride": 1,
+    "seconds": 9.09986820300037,
+    "crc_override": true,
+    "seed_from_checkpoint": true
+  },
+  {
+    "start": 145000,
+    "count": 600,
+    "capture_stride": 1,
+    "seconds": 11.66087560699998,
+    "crc_override": true,
+    "seed_from_checkpoint": true
+  },
+  {
+    "start": 160000,
+    "count": 600,
+    "capture_stride": 1,
+    "seconds": 8.724673022999923,
+    "crc_override": true,
+    "seed_from_checkpoint": true
+  },
+  {
+    "start": 165000,
+    "count": 600,
+    "capture_stride": 1,
+    "seconds": 8.01949459000025,
+    "crc_override": true,
+    "seed_from_checkpoint": true
+  },
+  {
+    "start": 175000,
+    "count": 600,
+    "capture_stride": 1,
+    "seconds": 8.135255801000312,
+    "crc_override": true,
+    "seed_from_checkpoint": true
+  },
+  {
+    "start": 180000,
+    "count": 600,
+    "capture_stride": 1,
+    "seconds": 7.004556720999972,
+    "crc_override": true,
+    "seed_from_checkpoint": true
+  },
+  {
+    "start": 200000,
+    "count": 600,
+    "capture_stride": 1,
+    "seconds": 9.987975461001042,
+    "crc_override": true,
+    "seed_from_checkpoint": true
+  },
+  {
+    "start": 78000,
+    "count": 3600,
+    "capture_stride": 1,
+    "seconds": 37.59796075899976,
+    "crc_override": true,
+    "seed_from_checkpoint": true
+  },
+  {
+    "start": 98800,
+    "count": 1800,
+    "capture_stride": 1,
+    "seconds": 21.274800627999866,
+    "crc_override": true,
+    "seed_from_checkpoint": true
+  }
+]

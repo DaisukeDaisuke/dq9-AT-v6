@@ -1,0 +1,34 @@
+{
+  "boxes": {
+    "equal": true,
+    "max_abs": 0.0
+  },
+  "scores": {
+    "equal": true,
+    "max_abs": 0.0
+  },
+  "valid": {
+    "equal": true,
+    "max_abs": 0.0
+  },
+  "track_ids": {
+    "equal": true,
+    "max_abs": 0.0
+  },
+  "next_id_out": {
+    "equal": true,
+    "max_abs": 0.0
+  },
+  "candidate_scores": {
+    "equal": false,
+    "max_abs": 7.450580596923828e-09
+  },
+  "species_id": {
+    "equal": true,
+    "max_abs": 0.0
+  },
+  "best_score": {
+    "equal": true,
+    "max_abs": 0.0
+  }
+}

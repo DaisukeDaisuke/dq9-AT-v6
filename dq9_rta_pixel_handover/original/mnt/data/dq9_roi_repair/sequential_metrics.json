@@ -1,0 +1,122 @@
+{
+  "old": {
+    "near195000": {
+      "roi": {
+        "frames": 25,
+        "tp": 0,
+        "fp": 13,
+        "fn": 4,
+        "recall": 0.0,
+        "precision": 0.0,
+        "f1": 0.0,
+        "fp_per_frame": 0.52,
+        "iou_mean": null,
+        "center_error_px": null
+      },
+      "both": {
+        "frames": 25,
+        "tp": 0,
+        "fp": 13,
+        "fn": 4,
+        "recall": 0.0,
+        "precision": 0.0,
+        "f1": 0.0,
+        "fp_per_frame": 0.52,
+        "iou_mean": null,
+        "center_error_px": null
+      }
+    },
+    "regression_fixtures": {
+      "roi": {
+        "frames": 2,
+        "tp": 0,
+        "fp": 12,
+        "fn": 1,
+        "recall": 0.0,
+        "precision": 0.0,
+        "f1": 0.0,
+        "fp_per_frame": 6.0,
+        "iou_mean": null,
+        "center_error_px": null
+      },
+      "both": {
+        "frames": 2,
+        "tp": 0,
+        "fp": 12,
+        "fn": 1,
+        "recall": 0.0,
+        "precision": 0.0,
+        "f1": 0.0,
+        "fp_per_frame": 6.0,
+        "iou_mean": null,
+        "center_error_px": null
+      }
+    }
+  },
+  "new": {
+    "near195000": {
+      "roi": {
+        "frames": 25,
+        "tp": 3,
+        "fp": 0,
+        "fn": 1,
+        "recall": 0.75,
+        "precision": 1.0,
+        "f1": 0.8571428571428571,
+        "fp_per_frame": 0.0,
+        "iou_mean": 0.7058691268884206,
+        "center_error_px": 5.317838704046315
+      },
+      "both": {
+        "frames": 25,
+        "tp": 3,
+        "fp": 0,
+        "fn": 1,
+        "recall": 0.75,
+        "precision": 1.0,
+        "f1": 0.8571428571428571,
+        "fp_per_frame": 0.0,
+        "iou_mean": 0.7058691268884206,
+        "center_error_px": 5.317838704046315
+      }
+    },
+    "regression_fixtures": {
+      "roi": {
+        "frames": 2,
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0,
+        "f1": 1.0,
+        "fp_per_frame": 0.0,
+        "iou_mean": 0.9586093299971798,
+        "center_error_px": 0.5583803552991011
+      },
+      "both": {
+        "frames": 2,
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0,
+        "f1": 1.0,
+        "fp_per_frame": 0.0,
+        "iou_mean": 0.9586093299971798,
+        "center_error_px": 0.5583803552991011
+      }
+    }
+  },
+  "old_outputs": 541,
+  "new_outputs": 58,
+  "frames": 898,
+  "gate": [
+    0.625,
+    0.11544733494520187
+  ],
+  "median_ms": 55.73545399965951,
+  "model_sha256": "11e47d3293fcb3878088e03a8681a0e070bd2d048f76fec4490c08dc1c5ecbcc",
+  "first": 195030,
+  "last": 204000,
+  "notes": "Both panels exactly same V9 frame, 6fps. No truth gating; map union fixed as previous video. Outputs are not FP counts."
+}

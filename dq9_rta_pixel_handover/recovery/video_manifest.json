@@ -1,0 +1,21 @@
+{
+  "source_used_size": 602488320,
+  "source_used_sha256": "0e58d1225ac1f645a81919ac2bbb6d577a5fda97e48f09d06d2c187d767ada5f",
+  "tar_declared_mkv_size": 681711241,
+  "volumes": {
+    "DQ9RTA_merged.tar.001": {
+      "size": 284557312,
+      "sha256": "72e6e19956cbba9843f5a4de5e4a27ca704f181bb59cb3de5f8b2fe885347ab4"
+    },
+    "DQ9RTA_merged.tar.002": {
+      "size": 268435456,
+      "sha256": "94854d89123f4129c08cc8ddf724c723e6f7a652143a51fedfe37d2ea798c773"
+    }
+  },
+  "offsets": {
+    "volume1_payload_end": 284556800,
+    "volume2_start": 304692736,
+    "volume2_end": 573128192
+  },
+  "note": "The verified historical working MKV is only a prefix of the declared full video. Gap bytes are not recoverable from the truncated volumes and are not included in this package. Metadata retained for audit."
+}

@@ -1,0 +1,933 @@
+[
+  {
+    "seq": 78000,
+    "frame": 78060,
+    "objects": [],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 78000,
+    "frame": 78120,
+    "objects": [],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 78000,
+    "frame": 78180,
+    "objects": [
+      [
+        56,
+        137,
+        137,
+        22,
+        38
+      ]
+    ],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 78000,
+    "frame": 78240,
+    "objects": [],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 78000,
+    "frame": 78300,
+    "objects": [],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 78000,
+    "frame": 78360,
+    "objects": [
+      [
+        56,
+        3,
+        65,
+        19,
+        26
+      ]
+    ],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 78000,
+    "frame": 78420,
+    "objects": [
+      [
+        56,
+        126,
+        67,
+        25,
+        19
+      ],
+      [
+        57,
+        87,
+        115,
+        45,
+        58
+      ]
+    ],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 78000,
+    "frame": 78480,
+    "objects": [
+      [
+        57,
+        101,
+        100,
+        31,
+        46
+      ],
+      [
+        56,
+        90,
+        130,
+        30,
+        50
+      ]
+    ],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 78000,
+    "frame": 78540,
+    "objects": [],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 78000,
+    "frame": 78600,
+    "objects": [
+      [
+        56,
+        3,
+        62,
+        19,
+        25
+      ]
+    ],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 78000,
+    "frame": 78660,
+    "objects": [],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 78000,
+    "frame": 78720,
+    "objects": [
+      [
+        56,
+        232,
+        97,
+        20,
+        32
+      ]
+    ],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 78000,
+    "frame": 78780,
+    "objects": [
+      [
+        56,
+        60,
+        126,
+        23,
+        37
+      ]
+    ],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 78000,
+    "frame": 78840,
+    "objects": [],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 78000,
+    "frame": 78900,
+    "objects": [],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 78000,
+    "frame": 78960,
+    "objects": [],
+    "ignore": [
+      [
+        155,
+        0,
+        12,
+        8
+      ]
+    ],
+    "mode": "wollo"
+  },
+  {
+    "seq": 78000,
+    "frame": 79020,
+    "objects": [
+      [
+        56,
+        64,
+        9,
+        20,
+        19
+      ]
+    ],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 78000,
+    "frame": 79080,
+    "objects": [
+      [
+        57,
+        194,
+        82,
+        35,
+        56
+      ]
+    ],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 78000,
+    "frame": 79140,
+    "objects": [
+      [
+        57,
+        38,
+        142,
+        39,
+        50
+      ]
+    ],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 78000,
+    "frame": 79200,
+    "objects": [
+      [
+        57,
+        72,
+        3,
+        34,
+        34
+      ],
+      [
+        57,
+        146,
+        102,
+        32,
+        58
+      ]
+    ],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 78000,
+    "frame": 79260,
+    "objects": [
+      [
+        57,
+        0,
+        123,
+        12,
+        37
+      ]
+    ],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 78000,
+    "frame": 79320,
+    "objects": [],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 78000,
+    "frame": 79380,
+    "objects": [],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 78000,
+    "frame": 79440,
+    "objects": [
+      [
+        57,
+        102,
+        110,
+        28,
+        63
+      ]
+    ],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 78000,
+    "frame": 79500,
+    "objects": [],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 78000,
+    "frame": 79560,
+    "objects": [],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 78000,
+    "frame": 79620,
+    "objects": [
+      [
+        1,
+        212,
+        40,
+        12,
+        13
+      ]
+    ],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 78000,
+    "frame": 79680,
+    "objects": [
+      [
+        1,
+        103,
+        55,
+        13,
+        13
+      ]
+    ],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 78000,
+    "frame": 79740,
+    "objects": [],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 78000,
+    "frame": 79800,
+    "objects": [],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 78000,
+    "frame": 79860,
+    "objects": [],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 78000,
+    "frame": 79920,
+    "objects": [],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 78000,
+    "frame": 79980,
+    "objects": [],
+    "ignore": [],
+    "mode": "transition"
+  },
+  {
+    "seq": 78000,
+    "frame": 80040,
+    "objects": [],
+    "ignore": [],
+    "mode": "transition"
+  },
+  {
+    "seq": 78000,
+    "frame": 80100,
+    "objects": [],
+    "ignore": [],
+    "mode": "transition"
+  },
+  {
+    "seq": 78000,
+    "frame": 80160,
+    "objects": [],
+    "ignore": [],
+    "mode": "event"
+  },
+  {
+    "seq": 78000,
+    "frame": 80220,
+    "objects": [],
+    "ignore": [],
+    "mode": "event"
+  },
+  {
+    "seq": 78000,
+    "frame": 80280,
+    "objects": [],
+    "ignore": [],
+    "mode": "transition"
+  },
+  {
+    "seq": 78000,
+    "frame": 80340,
+    "objects": [],
+    "ignore": [],
+    "mode": "pass"
+  },
+  {
+    "seq": 78000,
+    "frame": 80400,
+    "objects": [],
+    "ignore": [],
+    "mode": "pass"
+  },
+  {
+    "seq": 78000,
+    "frame": 80460,
+    "objects": [],
+    "ignore": [],
+    "mode": "pass"
+  },
+  {
+    "seq": 78000,
+    "frame": 80520,
+    "objects": [],
+    "ignore": [],
+    "mode": "transition"
+  },
+  {
+    "seq": 78000,
+    "frame": 80580,
+    "objects": [],
+    "ignore": [],
+    "mode": "event"
+  },
+  {
+    "seq": 78000,
+    "frame": 80640,
+    "objects": [],
+    "ignore": [],
+    "mode": "event"
+  },
+  {
+    "seq": 78000,
+    "frame": 80700,
+    "objects": [],
+    "ignore": [],
+    "mode": "event"
+  },
+  {
+    "seq": 78000,
+    "frame": 80760,
+    "objects": [],
+    "ignore": [],
+    "mode": "event"
+  },
+  {
+    "seq": 78000,
+    "frame": 80820,
+    "objects": [],
+    "ignore": [],
+    "mode": "event"
+  },
+  {
+    "seq": 78000,
+    "frame": 80880,
+    "objects": [],
+    "ignore": [],
+    "mode": "event"
+  },
+  {
+    "seq": 78000,
+    "frame": 80940,
+    "objects": [],
+    "ignore": [],
+    "mode": "event"
+  },
+  {
+    "seq": 78000,
+    "frame": 81000,
+    "objects": [],
+    "ignore": [],
+    "mode": "event"
+  },
+  {
+    "seq": 78000,
+    "frame": 81060,
+    "objects": [],
+    "ignore": [],
+    "mode": "event"
+  },
+  {
+    "seq": 78000,
+    "frame": 81120,
+    "objects": [],
+    "ignore": [],
+    "mode": "event"
+  },
+  {
+    "seq": 78000,
+    "frame": 81180,
+    "objects": [],
+    "ignore": [],
+    "mode": "event"
+  },
+  {
+    "seq": 78000,
+    "frame": 81240,
+    "objects": [],
+    "ignore": [],
+    "mode": "event"
+  },
+  {
+    "seq": 78000,
+    "frame": 81300,
+    "objects": [],
+    "ignore": [],
+    "mode": "event"
+  },
+  {
+    "seq": 78000,
+    "frame": 81360,
+    "objects": [],
+    "ignore": [],
+    "mode": "event"
+  },
+  {
+    "seq": 78000,
+    "frame": 81420,
+    "objects": [],
+    "ignore": [],
+    "mode": "event"
+  },
+  {
+    "seq": 78000,
+    "frame": 81480,
+    "objects": [],
+    "ignore": [],
+    "mode": "event"
+  },
+  {
+    "seq": 78000,
+    "frame": 81540,
+    "objects": [],
+    "ignore": [],
+    "mode": "event"
+  },
+  {
+    "seq": 98800,
+    "frame": 98860,
+    "objects": [],
+    "ignore": [],
+    "mode": "transition"
+  },
+  {
+    "seq": 98800,
+    "frame": 98920,
+    "objects": [],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 98800,
+    "frame": 98980,
+    "objects": [],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 98800,
+    "frame": 99040,
+    "objects": [],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 98800,
+    "frame": 99100,
+    "objects": [
+      [
+        57,
+        211,
+        80,
+        29,
+        51
+      ]
+    ],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 98800,
+    "frame": 99160,
+    "objects": [
+      [
+        57,
+        41,
+        91,
+        40,
+        53
+      ]
+    ],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 98800,
+    "frame": 99220,
+    "objects": [],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 98800,
+    "frame": 99280,
+    "objects": [],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 98800,
+    "frame": 99340,
+    "objects": [],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 98800,
+    "frame": 99400,
+    "objects": [
+      [
+        56,
+        158,
+        53,
+        19,
+        28
+      ]
+    ],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 98800,
+    "frame": 99460,
+    "objects": [
+      [
+        56,
+        23,
+        62,
+        23,
+        31
+      ]
+    ],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 98800,
+    "frame": 99520,
+    "objects": [
+      [
+        56,
+        207,
+        34,
+        17,
+        31
+      ]
+    ],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 98800,
+    "frame": 99580,
+    "objects": [
+      [
+        56,
+        93,
+        44,
+        16,
+        34
+      ]
+    ],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 98800,
+    "frame": 99640,
+    "objects": [
+      [
+        1,
+        192,
+        76,
+        15,
+        15
+      ]
+    ],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 98800,
+    "frame": 99700,
+    "objects": [
+      [
+        1,
+        69,
+        64,
+        14,
+        16
+      ]
+    ],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 98800,
+    "frame": 99760,
+    "objects": [
+      [
+        1,
+        31,
+        25,
+        11,
+        13
+      ]
+    ],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 98800,
+    "frame": 99820,
+    "objects": [
+      [
+        1,
+        53,
+        0,
+        10,
+        8
+      ]
+    ],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 98800,
+    "frame": 99880,
+    "objects": [
+      [
+        23,
+        79,
+        130,
+        35,
+        31
+      ]
+    ],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 98800,
+    "frame": 99940,
+    "objects": [],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 98800,
+    "frame": 100000,
+    "objects": [],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 98800,
+    "frame": 100060,
+    "objects": [],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 98800,
+    "frame": 100120,
+    "objects": [
+      [
+        32,
+        204,
+        132,
+        31,
+        36
+      ]
+    ],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 98800,
+    "frame": 100180,
+    "objects": [
+      [
+        32,
+        27,
+        111,
+        37,
+        41
+      ]
+    ],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 98800,
+    "frame": 100240,
+    "objects": [],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 98800,
+    "frame": 100300,
+    "objects": [],
+    "ignore": [],
+    "mode": "wollo"
+  },
+  {
+    "seq": 98800,
+    "frame": 100360,
+    "objects": [],
+    "ignore": [],
+    "mode": "transition"
+  },
+  {
+    "seq": 98800,
+    "frame": 100420,
+    "objects": [],
+    "ignore": [],
+    "mode": "transition"
+  },
+  {
+    "seq": 98800,
+    "frame": 100480,
+    "objects": [],
+    "ignore": [],
+    "mode": "ruins"
+  },
+  {
+    "seq": 98800,
+    "frame": 100540,
+    "objects": [],
+    "ignore": [],
+    "mode": "ruins"
+  },
+  {
+    "seq": 185000,
+    "frame": 185060,
+    "objects": [],
+    "ignore": [],
+    "mode": "town"
+  },
+  {
+    "seq": 185000,
+    "frame": 185120,
+    "objects": [],
+    "ignore": [],
+    "mode": "town"
+  },
+  {
+    "seq": 185000,
+    "frame": 185180,
+    "objects": [],
+    "ignore": [],
+    "mode": "town"
+  },
+  {
+    "seq": 185000,
+    "frame": 185240,
+    "objects": [],
+    "ignore": [],
+    "mode": "town"
+  },
+  {
+    "seq": 185000,
+    "frame": 185300,
+    "objects": [],
+    "ignore": [],
+    "mode": "town"
+  },
+  {
+    "seq": 185000,
+    "frame": 185360,
+    "objects": [],
+    "ignore": [],
+    "mode": "town"
+  },
+  {
+    "seq": 185000,
+    "frame": 185420,
+    "objects": [],
+    "ignore": [],
+    "mode": "town"
+  },
+  {
+    "seq": 185000,
+    "frame": 185480,
+    "objects": [],
+    "ignore": [],
+    "mode": "town"
+  },
+  {
+    "seq": 185000,
+    "frame": 185540,
+    "objects": [],
+    "ignore": [],
+    "mode": "town"
+  }
+]

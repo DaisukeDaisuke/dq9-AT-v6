@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+work/
+output/
+*.ppm
+*.nds
+*.dst
+*.dsm
+*.jsonl
+*.tsv.tmp

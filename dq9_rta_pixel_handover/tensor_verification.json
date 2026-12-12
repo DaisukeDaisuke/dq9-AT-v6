@@ -1,0 +1,128 @@
+{
+  "refined_detector.onnx": {
+    "base_sha256": "65e9173ad5fe83cca51352ad0a6bfe89cddac1452815a997efad23d9dd72a9f4",
+    "new_sha256": "fb7e4569eefca0ba20fcb5e48cca41f06718d6532a66ee9ac32cc8a837707e1d",
+    "graph_and_metadata_unchanged": true,
+    "changes": {
+      "k32_W": {
+        "shape": [
+          5,
+          1427,
+          1,
+          1
+        ],
+        "modified_elements": 1427,
+        "delta_l2": 0.5818086601474333
+      },
+      "k32_bias": {
+        "shape": [
+          5
+        ],
+        "modified_elements": 1,
+        "delta_l2": 0.09778272453695536
+      },
+      "k64_W": {
+        "shape": [
+          5,
+          1561,
+          1,
+          1
+        ],
+        "modified_elements": 1561,
+        "delta_l2": 0.9827916415554253
+      },
+      "k64_bias": {
+        "shape": [
+          5
+        ],
+        "modified_elements": 1,
+        "delta_l2": 0.22893943451344967
+      }
+    },
+    "gradient_updates": 0
+  },
+  "refined.onnx": {
+    "base_sha256": "da020c87f6945ac66740d2509fe82f145caa986b1f306cbbf13d112a4cd8377f",
+    "new_sha256": "b45b0efb4f1437664f5abf88781411d33260c20b445e020587f38f67c6e84eee",
+    "graph_and_metadata_unchanged": true,
+    "changes": {
+      "k32_W": {
+        "shape": [
+          5,
+          1427,
+          1,
+          1
+        ],
+        "modified_elements": 1427,
+        "delta_l2": 0.5818086601474333
+      },
+      "k32_bias": {
+        "shape": [
+          5
+        ],
+        "modified_elements": 1,
+        "delta_l2": 0.09778272453695536
+      },
+      "k64_W": {
+        "shape": [
+          5,
+          1561,
+          1,
+          1
+        ],
+        "modified_elements": 1561,
+        "delta_l2": 0.9827916415554253
+      },
+      "k64_bias": {
+        "shape": [
+          5
+        ],
+        "modified_elements": 1,
+        "delta_l2": 0.22893943451344967
+      }
+    },
+    "gradient_updates": 0
+  },
+  "refined_raw_teacher.onnx": {
+    "base_sha256": "9e68c9d63c582d8d35cb7325a182e57e737da348f2c9c63383e01b631eb3dbd6",
+    "new_sha256": "5d68f3d5c9019904551015c5e3c1f84f9beb53d723599adf4a3b5be1c8089161",
+    "graph_and_metadata_unchanged": true,
+    "changes": {
+      "k32_W": {
+        "shape": [
+          5,
+          1427,
+          1,
+          1
+        ],
+        "modified_elements": 1427,
+        "delta_l2": 0.5818086601474333
+      },
+      "k32_bias": {
+        "shape": [
+          5
+        ],
+        "modified_elements": 1,
+        "delta_l2": 0.09778272453695536
+      },
+      "k64_W": {
+        "shape": [
+          5,
+          1561,
+          1,
+          1
+        ],
+        "modified_elements": 1561,
+        "delta_l2": 0.9827916415554253
+      },
+      "k64_bias": {
+        "shape": [
+          5
+        ],
+        "modified_elements": 1,
+        "delta_l2": 0.22893943451344967
+      }
+    },
+    "gradient_updates": 0
+  }
+}

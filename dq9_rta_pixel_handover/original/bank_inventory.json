@@ -1,0 +1,122 @@
+{
+  "mnt/data/dq9_dynamic_scale/bank-elafita.npz": {
+    "sha256": "ca067456d5ba28c2993c52bee9dd39f6bf773643f1f7da80b1d067de872ff332",
+    "bytes": 4319504,
+    "ids": [
+      5,
+      12,
+      26,
+      29,
+      33,
+      60,
+      80,
+      142,
+      144
+    ],
+    "valid_shape": [
+      9,
+      180
+    ],
+    "teacher_count": 1557,
+    "x_shape": [
+      1557,
+      9,
+      24,
+      24
+    ]
+  },
+  "mnt/data/dq9_dynamic_scale/bank-ruins.npz": {
+    "sha256": "49e1699cda3be424900d0ecb05b8599e5a4d1beb56111ff87ae34f4cb3281d54",
+    "bytes": 2281613,
+    "ids": [
+      4,
+      7,
+      20,
+      30,
+      43
+    ],
+    "valid_shape": [
+      5,
+      173
+    ],
+    "teacher_count": 856,
+    "x_shape": [
+      856,
+      9,
+      24,
+      24
+    ]
+  },
+  "mnt/data/dq9_dynamic_scale/bank-wollo.npz": {
+    "sha256": "7b42c577741e0f6f1dab6875e26db7fb7cab0564b0bac216e902caacd8590dc4",
+    "bytes": 2863458,
+    "ids": [
+      1,
+      23,
+      32,
+      56,
+      57,
+      63
+    ],
+    "valid_shape": [
+      6,
+      177
+    ],
+    "teacher_count": 1046,
+    "x_shape": [
+      1046,
+      9,
+      24,
+      24
+    ]
+  },
+  "mnt/data/dq9_weight_diagnosis/bank-elafita.npz": {
+    "sha256": "ca067456d5ba28c2993c52bee9dd39f6bf773643f1f7da80b1d067de872ff332",
+    "bytes": 4319504,
+    "ids": [
+      5,
+      12,
+      26,
+      29,
+      33,
+      60,
+      80,
+      142,
+      144
+    ],
+    "valid_shape": [
+      9,
+      180
+    ],
+    "teacher_count": 1557,
+    "x_shape": [
+      1557,
+      9,
+      24,
+      24
+    ]
+  },
+  "mnt/data/dq9_weight_diagnosis/bank-wollo.npz": {
+    "sha256": "7b42c577741e0f6f1dab6875e26db7fb7cab0564b0bac216e902caacd8590dc4",
+    "bytes": 2863458,
+    "ids": [
+      1,
+      23,
+      32,
+      56,
+      57,
+      63
+    ],
+    "valid_shape": [
+      6,
+      177
+    ],
+    "teacher_count": 1046,
+    "x_shape": [
+      1046,
+      9,
+      24,
+      24
+    ]
+  }
+}
