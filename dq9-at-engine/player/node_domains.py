@@ -34,7 +34,10 @@ def read_nodes(path):
         if ident in ids:
             raise ValueError("duplicate node id")
         ids[ident] = i
+        attr_flags = u32(p+12)
         nodes.append({"id": ident,
+                      "attr": attr_flags & 255,
+                      "flags": (attr_flags >> 8) & 255,
                       "xyz": tuple(math.trunc(x) for x in struct.unpack_from("<3f", data, p+16)),
                       "adj": []})
         p += 28

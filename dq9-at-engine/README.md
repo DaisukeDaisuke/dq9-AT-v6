@@ -21,6 +21,8 @@ v9の同一途中DSTでATだけを変えた33候補の実測と、5,001候補の
 * **現行Yの起点・映像境界・長区間の反例**: `docs/14-rebased-Y.md`。真の入口からのフィールド消費を対象に、先行ロード消費をZへ吸収する。旧起点の初期化7は診断専用。暗転・ミニマップの切替は入口候補にすぎず、内部mapRawを本番に使用しない。独立監査 `validation/scan_visual_boundaries.py` と `validation/audit_rebased_y.py`。本体の推論は未変更。
 * **理想観測のAT識別能力とマイクロスライド**: `docs/15-oracle-identification.md` と現行定義 `docs/16-micro-slide.md`。`src/micro_slide.cpp` は観測から出生候補を逆算し、記号遷移索引を経由して過去の枝の乱数条件を一次元列に照合する独立ソルバー。順方向状態共有と混同しない。現行fieldとの全共同候補集合を3区間で比較済み。正解AT/Yを失う長区間の反例も維持。実ゲームの完全な逆遷移ではなく、モデル内整合出力に限定する。16章の再現手順を参照。
 
+* **実RTAの精密時計非依存PoC**: [28章](docs/28-rta-birth-relation.md)。録画からROM位置領域・出生逆拘束を作り、seedを後から重ねる。未説明消費を分離する実験経路であり、AT確定器ではない。
+
 ## 必要環境とデータ
 
 Linux、Python 3.11以降、numpy/scipy/Pillow/OpenCV、Node.js、g++ C++20。`vision/requirements.txt` は元PoCの固定バージョン情報（厳密再現用）。今回の実行環境の版は `docs/08-validation.md` に記録。旧研究ZIP不要。別途必要なのはユーザー提供のJPN ROM、検証時のみv9ヘッドレス実行ファイル、story.dsmと正しいDST/meta。ROM・DSM・DST・既存抽出資源・教師画像・過去の正解・校正ログ・学習済み係数・スクリーンショット・ビルド済みバイナリは同梱しない。
