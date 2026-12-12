@@ -23,3 +23,10 @@ jobs:
         run: python tools/check_portability.py
       - name: Rebuild all nine original ONNX models and verify embedded SHA256
         run: python dq9_rta_pixel_handover/original/generate_onnx.py --out generated-ci
+      - name: Test seed-independent Y graph
+        run: python dq9-at-engine/tests/position_y_dag.py
+      - name: Test node observation and reverse support
+        run: python dq9-at-engine/tests/node_y_view.py
+      - name: Compile position-derived node DAG (Linux)
+        if: runner.os == 'Linux'
+        run: g++ -std=c++20 -O2 dq9-at-engine/src/position_y_dag.cpp -o /tmp/position_y_dag

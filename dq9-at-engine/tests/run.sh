@@ -15,6 +15,7 @@ g++ -std=c++20 -O2 tests/persistent_slide.cpp -o "$tmp/persistent_test"
 "$tmp/persistent_test" "$tmp/persistent"
 python tests/persistent_view.py "$tmp/persistent"
 python tests/position_y_dag.py
+python tests/node_y_view.py
 python tests/boundary.py
 python tests/feedback.py
 python tests/no_feedback.py
