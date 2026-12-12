@@ -1,0 +1,32 @@
+{
+  "16": {
+    "dimension": 48,
+    "tau": 1071.2163418731302,
+    "centers": 212,
+    "mean_positive_change": 0.4952701159502953,
+    "negative_abs_p95": 0.21989040128549517,
+    "synthetic_contrast": 0.17532394603445733,
+    "projection_overlap": 2.4742714453548407e-16,
+    "foreground_delta_energy": 1304.4555483441184
+  },
+  "32": {
+    "dimension": 48,
+    "tau": 496.39326627268474,
+    "centers": 234,
+    "mean_positive_change": 0.09454721096281495,
+    "negative_abs_p95": 0.1251085614223393,
+    "synthetic_contrast": 0.10776686925513378,
+    "projection_overlap": 2.688593392214006e-16,
+    "foreground_delta_energy": 1126.8870465954528
+  },
+  "64": {
+    "dimension": 48,
+    "tau": 469.0376688286343,
+    "centers": 210,
+    "mean_positive_change": 0.16502747864820372,
+    "negative_abs_p95": 0.18526441093860316,
+    "synthetic_contrast": 0.11360256911750852,
+    "projection_overlap": 2.813157685302196e-16,
+    "foreground_delta_energy": 1382.1919337671004
+  }
+}

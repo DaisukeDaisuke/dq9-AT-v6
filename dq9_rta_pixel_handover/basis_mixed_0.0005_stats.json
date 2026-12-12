@@ -1,0 +1,38 @@
+{
+  "16": {
+    "rom_pairs": 88,
+    "real_pairs": 18,
+    "bases_added": 212,
+    "positive_count": 50,
+    "preserve_count": 11327,
+    "pair_distance_median": 16.65186309814453,
+    "coeff_l2": 3.024629578053018,
+    "mean_positive_change": 0.33397603386057,
+    "negative_abs_p95": 0.14016308020085458,
+    "synthetic_contrast": 0.03281793377557438
+  },
+  "32": {
+    "rom_pairs": 88,
+    "real_pairs": 29,
+    "bases_added": 234,
+    "positive_count": 87,
+    "preserve_count": 11635,
+    "pair_distance_median": 13.095962524414062,
+    "coeff_l2": 1.4356052972138627,
+    "mean_positive_change": 0.028004514208621645,
+    "negative_abs_p95": 0.0789925650276101,
+    "synthetic_contrast": 0.10785373529637403
+  },
+  "64": {
+    "rom_pairs": 88,
+    "real_pairs": 17,
+    "bases_added": 210,
+    "positive_count": 40,
+    "preserve_count": 11381,
+    "pair_distance_median": 15.453133583068848,
+    "coeff_l2": 1.5837656809620086,
+    "mean_positive_change": 0.09479483030642474,
+    "negative_abs_p95": 0.07413476106754845,
+    "synthetic_contrast": 0.058494534779242574
+  }
+}
