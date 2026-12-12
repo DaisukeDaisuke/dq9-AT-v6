@@ -58,7 +58,8 @@ int advance_node(const Map& m,int current,V p){if(current<0||current>=(int)m.nod
 // func_02028524: integer Manhattan distance, first index wins ties.
 int player_node(const Map& m,V p){p={floor(p.x),floor(p.y),floor(p.z)};int best=0;auto d=[&](int i){auto v=m.nodes[i].p-p;return abs(v.x)+abs(v.y)+abs(v.z);};for(int i=1;i<(int)m.nodes.size();i++)if(d(i)<d(best))best=i;return best;}
 struct Actor{int node,species,group,born;V p; V facing{}; int state=0,clock=0,detect=0;
- int birth_node=-1,slot=-1,initial_id=0,previous=0,mode=1,flag17d=0,flag17b=0,flag17c=0,target=-1;
+ int birth_node=-1,slot=-1,initial_id=0,previous=0,mode=1,flag17d=0,flag17b=0,flag17c=0,target=-1,species_y=0;
+ uint64_t species_domain=0; // deferred positive-weight group rows
  int identity()const{return initial_id?initial_id:born;}
  int origin_node()const{return birth_node<0?node:birth_node;}
 };
@@ -99,9 +100,11 @@ bool spawn_pos(const Map& m,int here,int to,V p,V& out){V a=m.nodes[to].p,b=m.no
  return dist(out,p)>=3.5;
 }
 struct BranchRequest:runtime_error{using runtime_error::runtime_error;};
-struct Need {int arg,y;bool scaled;string site;vector<int> equivalent;};
-struct Random{uint32_t s;int y=0;bool symbolic=false;int f=0;ostream* log=nullptr;
+struct ImpossibleDraw{};
+struct Need {int arg,y;bool scaled;string site;vector<int> equivalent;bool consumes=true;};
+struct Random{uint32_t s=0;int y=0;bool symbolic=false;int f=0;ostream* log=nullptr;
  const vector<int>* tape=nullptr;size_t cursor=0;
+ int resolve(int at,int n,const vector<int>& eq){if(!tape)throw runtime_error("resolve requires symbolic tape");if(cursor==tape->size())throw Need{n,at,true,"species_read",eq,false};return (*tape)[cursor++];}
  static int convert(int r,int n,bool scaled){return scaled?int(double(n)*((r-1)/32767.0)):r%n;}
  int draw(string site,int arg,bool scaled=false,const vector<int>& equivalent={}){if(tape){if(cursor==tape->size())throw Need{arg,y+1,scaled,site,equivalent};++y;return (*tape)[cursor++];}if(symbolic&&arg!=1)throw BranchRequest(site+" choices="+to_string(arg));s=s*0x41c64e6du+0x3039u;int r=symbolic?1:((s>>16)&32767);++y;if(log)*log<<f<<'\t'<<y<<'\t'<<site<<'\t'<<arg<<'\t'<<(symbolic?-1:r)<<'\n';return r;}int scale(string site,int n,const vector<int>& equivalent={}){return convert(draw(site,n,true,equivalent),n,true);}};
 uint32_t jump(uint32_t s,int a){if(a<0)throw runtime_error("negative AT index");uint32_t m=0x41c64e6du,b=0x3039u;for(;a;a>>=1){if(a&1)s=m*s+b;b=m*b+b;m=m*m;}return s;}
@@ -117,12 +120,52 @@ MoveChoice move_target(const Map& m,Actor& a,const vector<Actor>& actors,Random&
  if(options.empty())return {a.node};
  return {options[rng.draw("actor_move",int(options.size()))%options.size()]};
 }
-struct Engine{int here=-1,timer=0,zone=0,tod=0;vector<Actor> actors;Random rng;int fallbacks=0;bool unsupported=false;ostream* ev=nullptr;ostream* attempts=nullptr;shared_ptr<const map<int,Behaviour>> behaviour;bool chase=false;bool snapshot_origin=false;
+struct Engine{int here=-1,timer=0,zone=0,tod=0;vector<Actor> actors;Random rng;int fallbacks=0;bool unsupported=false;ostream* ev=nullptr;ostream* attempts=nullptr;shared_ptr<const map<int,Behaviour>> behaviour;bool chase=false;bool snapshot_origin=false;bool defer_species=false;
  // Approximate *weak-party* reaction path, from 02076d5c/020790ac/
  // 02078998/020776a0/02077788. No wall collisions, turn rate, wandering,
  // party stats or terrain yet. This is an ablation, not an exact engine.
  void move_one(Actor& x,V p,int dt,const Map* m=nullptr){
-  if(!chase||!behaviour)return;auto it=behaviour->find(x.species);if(it==behaviour->end()){unsupported=true;return;}auto b=it->second;V d=p-x.p;double l=norm(d);x.clock+=dt;if(x.state!=0)x.detect+=dt;
+  if(!chase||!behaviour)return;V d=p-x.p;double l=norm(d);
+  Behaviour b{};
+  if(x.species<0&&defer_species){
+   if(!m)throw runtime_error("deferred species needs ROM map");
+   auto g=find_if(m->groups.begin(),m->groups.end(),[&](const Group& g){return g.id==x.group;});
+   if(g==m->groups.end())throw runtime_error("unknown species group");
+   if(g->entries.size()>64||!x.species_domain)throw runtime_error("invalid species domain");
+   // Partition by the result of the *next predicate*, not the species ID.
+   // Retain the expression (group,Y) and its remaining domain for later reads.
+   // This liveness rule applies to the current approximate move_one only.
+   vector<int> classes,actions,weighted;set<int> possible;
+   for(size_t i=0;i<g->entries.size();++i){
+    auto [sp,wt]=g->entries[i];auto it=behaviour->find(sp);int action=-2;
+    if(x.species_domain&(uint64_t(1)<<i)){
+     if(it==behaviour->end())action=-1;
+     else{
+      auto q=it->second;action=0;
+      if(x.state==1&&x.detect+dt>=2000&&q.detect>=1&&q.detect<=4&&l>0&&l<(q.detect%2?3.5:7.5)&&(q.detect>=3||dot(d,x.facing)/l>0xb50/4096.))action=1;
+      if(x.state==10&&x.clock+dt>225)action=q.weak==1?2:q.weak==0?3:4;
+     }
+     possible.insert(action);
+    }
+    actions.push_back(action);classes.insert(classes.end(),wt,action);weighted.insert(weighted.end(),wt,int(i));
+   }
+   int action;
+   if(possible.size()==1)action=*possible.begin();
+   else {
+    int r=rng.resolve(x.species_y,classes.size(),classes);
+    int idx=Random::convert(r,classes.size(),true);
+    action=actions.at(weighted.at(idx));
+    if(action==-2)throw ImpossibleDraw{};
+    uint64_t keep=0;
+    for(size_t i=0;i<actions.size();++i)if(actions[i]==action)keep|=uint64_t(1)<<i;
+    x.species_domain&=keep;
+   }
+   if(action==-1){unsupported=true;return;}
+   // Any representative in the surviving domain has the same current action.
+   for(size_t i=0;i<g->entries.size();++i)if(x.species_domain&(uint64_t(1)<<i)){b=behaviour->at(g->entries[i].first);break;}
+  }
+  if(x.species>=0||!defer_species){auto it=behaviour->find(x.species);if(it==behaviour->end()){unsupported=true;return;}b=it->second;}
+  x.clock+=dt;if(x.state!=0)x.detect+=dt;
   auto change=[&](int s){if(x.state!=s){x.previous=x.state;x.state=s;x.clock=0;}};
   if(x.state==0&&x.clock>1000){change(1);return;}
   if(x.state==1&&x.detect>=2000&&b.detect>=1&&b.detect<=4&&l>0&&l<(b.detect%2?3.5:7.5)&&(b.detect>=3||dot(d,x.facing)/l>0xb50/4096.)){change(10);return;}
@@ -157,10 +200,14 @@ struct Engine{int here=-1,timer=0,zone=0,tod=0;vector<Actor> actors;Random rng;i
   if(m.nodes[to].flags&2){reason("flags");return;}reason("group");
   vector<const Group*> eligible,all;for(auto& g:m.groups){if(g.tod==0&&tod==0)continue;if(g.tod==1&&tod!=0)continue;all.push_back(&g);if(!g.attr||(g.attr&m.nodes[to].attr))eligible.push_back(&g);}
   if(eligible.empty())eligible=all;if(eligible.empty())return;int gi=rng.scale("group",eligible.size());if(gi<0||gi>=(int)eligible.size()){unsupported=true;return;}auto& g=*eligible[gi];if(timer<g.delay*1000)return;
-  int weight=0;vector<int> classes;for(auto e:g.entries){weight+=e.second;if(rng.tape)classes.insert(classes.end(),e.second,e.first);}int pick=rng.scale("species",weight,classes),species=-1;for(auto e:g.entries){if(pick<e.second){species=e.first;break;}pick-=e.second;}
+  int weight=0;vector<int> classes;for(auto e:g.entries){weight+=e.second;if(rng.tape)classes.insert(classes.end(),e.second,defer_species?0:e.first);}int pick=rng.scale("species",weight,classes),species=-1;for(auto e:g.entries){if(pick<e.second){species=e.first;break;}pick-=e.second;}
   if(species<0)return;pos.y=a.p.y;V facing=a.p-pos;double len=norm(facing);if(len>0)facing=facing*(1/len);
   int slot=0;while(any_of(actors.begin(),actors.end(),[&](const Actor& x){return x.slot==slot;}))++slot;
-  Actor newborn{to,species,g.id,f,pos,facing};newborn.birth_node=to;newborn.slot=slot;newborn.target=m.nodes[to].id;actors.push_back(newborn);timer=0;if(ev)*ev<<f<<'\t'<<zone<<'\t'<<to<<'\t'<<species<<'\t'<<g.id<<'\t'<<rng.y<<'\t'<<pos.x<<'\t'<<pos.y<<'\t'<<pos.z<<'\t'<<(c.best<0?"random":"direction")<<'\n';
+  Actor newborn{to,species,g.id,f,pos,facing};if(defer_species){
+   if(g.entries.size()>64)throw runtime_error("species domain too large");
+   newborn.species=-1;newborn.species_y=rng.y;
+   for(size_t i=0;i<g.entries.size();++i)if(g.entries[i].second>0)newborn.species_domain|=uint64_t(1)<<i;
+  }newborn.birth_node=to;newborn.slot=slot;newborn.target=m.nodes[to].id;actors.push_back(newborn);timer=0;if(ev)*ev<<f<<'\t'<<zone<<'\t'<<to<<'\t'<<species<<'\t'<<g.id<<'\t'<<rng.y<<'\t'<<pos.x<<'\t'<<pos.y<<'\t'<<pos.z<<'\t'<<(c.best<0?"random":"direction")<<'\n';
  }
 };
 int main(int argc,char** argv){try{
