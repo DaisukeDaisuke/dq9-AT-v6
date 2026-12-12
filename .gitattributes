@@ -1,0 +1,3 @@
+# Preserve historical builders, tensors and manifest hashes across checkouts.
+# In particular, core.autocrlf must not rewrite an original source file.
+* -text
