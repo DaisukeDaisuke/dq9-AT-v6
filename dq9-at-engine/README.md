@@ -39,7 +39,20 @@ python validation/preview.py /tmp/new98800/screenshots /tmp/at-run/observations.
 bash tests/run.sh /tmp/at-run
 ```
 
-画像は上下連結256×384 PPM、`1.ppm` から欠落なし。暗転からの単一フィールド進入区間のみ、F01/F02/F63の静的資源に対応。入口仮説のない途中開始は拒否する。seed・ATの探索範囲・高さ・稼働開始時刻・進入初期化消費は明示的仮説。生成時計は0に限定。暗転が進入の証明ではないためunknown_history_unresolved=trueを返す。`--temporal` はアニメーション教師と相対色差/時系列特徴も生成する。学習済み分類器を持ち込まないため、その追加特徴自体は現段階で棄却や重みに使用しない。アニメーション教師による元のスコア差は反映する。
+画像は上下連結256×384 PPM、`1.ppm` から欠落なし。具体展開は暗転からの単一フィールド進入仮説、F01/F02/F63の静的資源に対応。入口仮説のない途中開始は `UNRESOLVED_HISTORY` と時刻領域を出す（欠測区間の具体展開はまだできない）。seed・ATの探索範囲・高さ・稼働開始時刻・進入初期化消費は明示的仮説。従来の入口展開は生成時計0。暗転が進入の証明ではないためunknown_history_unresolved=trueを返す。`--temporal` はアニメーション教師と相対色差/時系列特徴も生成する。学習済み分類器を持ち込まないため、その追加特徴自体は現段階で棄却や重みに使用しない。アニメーション教師による元のスコア差は反映する。
+
+## 保存型マイクロスライド（18章）
+
+既存の `advance` から観測非依存の親辺、個体状態、全抽選（固定消費を含む）を保存し、別プロセスで観測を追加・撤回する。従来の `run.py` は比較用として維持し、自動確定には接続しない。
+
+```sh
+g++ -std=c++20 -O2 src/persistent_slide.cpp -o /tmp/persistent_slide
+/tmp/persistent_slide /tmp/at-run/rom /tmp/at-run/p000003.tsv 48 0 1 /tmp/graph.tsv 250000
+python persistent_view.py /tmp/graph.tsv /tmp/at-run/tracks.tsv /tmp/view.sqlite \
+  --seed 194290 --lo 0 --hi 5000 --end 300
+```
+
+同じarchiveを用いて改訂したtracksを再入力すればSQLiteに新しい観測版が追加される。`--end` は格納済み論理層番号（入口の相対Fと同一の連番）。値は経路manifestに合わせて選ぶ。観測範囲外・予算切れは未解決。archive自体は外部作業ディレクトリに置く。現在の方式は全層の記号的順方向索引を保持する橋渡し実装であり、直接の逆遷移生成、依存辺だけの再計算、未展開からの再開、state 2物理、未観測入口経路の網羅は未完成。詳しくは18章。
 
 ## 出力と再利用方法
 

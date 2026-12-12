@@ -77,7 +77,14 @@ def main():
     if min(a.active)<1 or min(a.entry_draws)<0:p.error('invalid active frame or entry consumption')
     nums=sorted(int(f.stem) for f in pathlib.Path(a.frames).glob('*.ppm'))
     if nums!=list(range(1,len(nums)+1)):raise ValueError('frames must be 1.ppm ... N.ppm without gaps')
-    assets=Assets(a.rom);r=estimate(assets,MapAdapter(assets),read_frames(a.frames));(a.out/'player.json').write_text(json.dumps(r,ensure_ascii=False),encoding='utf-8');meta=paths(a,assets,r,a.out);resources(a.rom,a.out/'rom');image_evidence(a,meta,a.out)
+    assets=Assets(a.rom);r=estimate(assets,MapAdapter(assets),read_frames(a.frames));(a.out/'player.json').write_text(json.dumps(r,ensure_ascii=False),encoding='utf-8');meta=paths(a,assets,r,a.out)
+    if not meta:
+        # The unknown earlier lifetime is not an empty candidate set.
+        summary=dict(certified=False,status='UNRESOLVED_HISTORY',candidate_range=[a.lo,a.hi],
+                     current_at_unknown=True,reason='missing entry/trajectory; virtual root not yet expanded')
+        (a.out/'summary.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2),encoding='utf-8')
+        print(json.dumps(summary,ensure_ascii=False));return
+    resources(a.rom,a.out/'rom');image_evidence(a,meta,a.out)
     (a.out/'parameters.json').write_text(json.dumps({k:str(v) if isinstance(v,pathlib.Path) else v for k,v in vars(a).items()},ensure_ascii=False,indent=2),encoding='utf-8')
     binary=a.out/'engine';subprocess.run(['g++','-std=c++20','-O3',str(ROOT/'src/engine.cpp'),'-o',str(binary)],check=True)
     # AT is not certified by this engine. The image-derived paths are inputs,

@@ -35,7 +35,8 @@ struct Guards{
   if(fresh)guards.push_back(k);return it->second;
  }
 };
-struct Edge{int parent;vector<int> guards;};
+struct DrawEvent{int y,shape,cls;string site;};
+struct Edge{int parent;vector<int> guards;vector<DrawEvent> draws;};
 struct HistoryNode{Engine e;vector<Edge> incoming;};
 struct Limit:runtime_error{using runtime_error::runtime_error;};
 // Invert the local geometry and independent actor motion BEFORE building
@@ -86,6 +87,8 @@ struct Index{
  vector<vector<HistoryNode>> layers;Guards g;size_t states=1,edges=0,requests=0;size_t budget;
  const map<int,Map>& maps;const vector<Row>& rows;const HistoryEvidence& obs;
  int active,phase;vector<BirthDomain> domains;int building_frame=0;
+ // Persistent mode must not destroy branches on the basis of today's observations.
+ bool retain_graph=false;
  bool locally_possible(const Engine& e,const Row& r){
   for(auto& d:domains)if(r.f>=d.latest&&r.f<=d.last){
    if(none_of(e.actors.begin(),e.actors.end(),[&](const Actor& a){return d.allowed.count({a.born,a.origin_node(),a.species});}))return false;
@@ -105,7 +108,7 @@ struct Index{
    vector<HistoryNode> next;unordered_map<string,int> ids;
    const auto& a=rows[i];const auto& last=rows[i?i-1:0];building_frame=a.f;
    for(int j=0;j<(int)layers.back().size();j++){
-    const Engine& base=layers.back()[j].e;vector<int> tape,guards;
+    const Engine& base=layers.back()[j].e;vector<int> tape,guards;vector<DrawEvent> draws;
     function<void()> branch=[&](){
      if(++requests>budget*32)throw Limit("symbolic request budget");
      Engine e=base;e.rng.tape=&tape;e.rng.cursor=0;
@@ -113,23 +116,23 @@ struct Index{
       advance(e,a,last,i==0,maps,0,active,phase);e.rng.tape=nullptr;e.rng.cursor=0;
       // Necessary local observation test, independent of seed/Z. Full track
       // identity and distinctness are checked in the reverse traversal.
-      if(!locally_possible(e,a))return;
+      if(!retain_graph&&!locally_possible(e,a))return;
       auto [it,fresh]=ids.emplace(key(e),next.size());
       if(fresh){if(++states>budget)throw Limit("symbolic state budget");next.push_back({move(e),{}});}
       if(++edges>budget*8)throw Limit("symbolic edge budget");
-      next[it->second].incoming.push_back({j,guards});
+      next[it->second].incoming.push_back({j,guards,draws});
      }catch(const Need& n){
       int s=g.shape(n);auto reps=g.classes[s].representative;
       for(int c=0;c<(int)reps.size();c++){
-       tape.push_back(reps[c]);bool constrained=reps.size()>1;
+       tape.push_back(reps[c]);draws.push_back({n.y,s,c,n.site});bool constrained=reps.size()>1;
        if(constrained)guards.push_back(g.guard(n.y,s,c));
-       branch();if(constrained)guards.pop_back();tape.pop_back();
+       branch();if(constrained)guards.pop_back();tape.pop_back();draws.pop_back();
       }
      }
     };branch();
    }
    // Only observation layers need actor snapshots in the reverse traversal.
-   if(i==0||!obs.frames.count(last.f))for(auto& n:layers.back())vector<Actor>().swap(n.e.actors);
+   if(!retain_graph&&(i==0||!obs.frames.count(last.f)))for(auto& n:layers.back())vector<Actor>().swap(n.e.actors);
    layers.push_back(move(next));
   }
  }

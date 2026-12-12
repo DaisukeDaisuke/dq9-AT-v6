@@ -7,10 +7,16 @@ from .boundary import entry_boundary
 
 
 def paths(a,assets,result,out):
-    p=result['positions'];obs=result['observations'];track=result['chosen_track'];motion=Motion(assets)
-    if not p:raise ValueError('no player observations')
-    ticks=visual_ticks(obs);bias=result['angle_bias']
     boundary=entry_boundary(result);entry=boundary['entry']
+    p=result.get('positions',[])
+    if boundary['kind']!='entry_hypothesis' or not p:
+        # No fictitious zero clock or empty actors at the first observation.
+        # Expansion of the missing prehistory is still unresolved.
+        (out/'hypotheses.tsv').write_text('',encoding='utf-8')
+        (out/'unresolved_history.json').write_text(json.dumps(boundary,ensure_ascii=False,indent=2),encoding='utf-8')
+        return {}
+    obs=result['observations'];track=result['chosen_track'];motion=Motion(assets)
+    ticks=visual_ticks(obs);bias=result['angle_bias']
     if set(a.clock)!={0}:raise ValueError('entry clock must be zero')
     zones=sorted({m['id'] for m in assets.maps if m['key']==entry['map']}&{20001,20002,20063})
     if not zones:raise ValueError('no supported field map observed')
