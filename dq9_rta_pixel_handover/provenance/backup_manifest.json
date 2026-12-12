@@ -11,7 +11,7 @@
     "sha256": "bc34888615da7bba6f36d6932afd6ed728b696c27e50e248035ba3aaed8c63cf",
     "bytes": 884864
   },
-  "raw_tensors/before/a.npy": {
+  "raw_tensors/before/a__lowercase.npy": {
     "sha256": "75549bd43f9d03ca3e364ea3afb4b4f6e309a9a8e668bdc905deb36c7b11157e",
     "bytes": 512
   },
@@ -19,7 +19,7 @@
     "sha256": "1bd9248bd90879e3c5ab9d206aa9de015a4282d0876d7940597c3b09a4dc6b61",
     "bytes": 393344
   },
-  "raw_tensors/before/b.npy": {
+  "raw_tensors/before/b__lowercase.npy": {
     "sha256": "10c1b5b14d5b502ff49bbfb446b0129468b497e49f843fe390e5bafc1f50a3f9",
     "bytes": 4224
   },
@@ -467,7 +467,7 @@
     "sha256": "0bc37b249e8087936f623cb4453d8919c9083c81a044afe9acad672459148506",
     "bytes": 5960
   },
-  "raw_tensors/before/local_a.npy": {
+  "raw_tensors/before/local_a__lowercase.npy": {
     "sha256": "f316bfdd289d5507c0edc04607219495ebac55e7bc72e24a5521003104d3948e",
     "bytes": 344
   },
@@ -483,7 +483,7 @@
     "sha256": "3b5a067fcf28aef981fffeb13530b8129629b6472da91ebaeeaefaf43abe3a27",
     "bytes": 442496
   },
-  "raw_tensors/before/k16_u.npy": {
+  "raw_tensors/before/k16_u__lowercase.npy": {
     "sha256": "c9511bbb34c89ddafbc3aa6e098c3778c1fb866a2669ff0480b602982ab0632f",
     "bytes": 640
   },
@@ -491,7 +491,7 @@
     "sha256": "65284a59db30f090316cbffc092fb000c8358cf0389f97c1b8e9d6d3eac3db9b",
     "bytes": 676480
   },
-  "raw_tensors/before/k16_b.npy": {
+  "raw_tensors/before/k16_b__lowercase.npy": {
     "sha256": "d0f05439d3a02c69b180f660b7e10bc9b320392b80244cb03af612b4e82bc6dc",
     "bytes": 5412
   },
@@ -527,7 +527,7 @@
     "sha256": "f7d33c492c9467e7de03def4bfa02e363572886398363d27ba2b3a623c938638",
     "bytes": 442496
   },
-  "raw_tensors/before/k32_u.npy": {
+  "raw_tensors/before/k32_u__lowercase.npy": {
     "sha256": "0f1791a6698ad55b65ca273b5e763a91f27b6d30a6dbc22cefabbfb13bd0f552",
     "bytes": 640
   },
@@ -535,7 +535,7 @@
     "sha256": "2c0b2a9c131381cc7b4f6c173273eb22b3367af8426c3904f1f83faf02784c84",
     "bytes": 728192
   },
-  "raw_tensors/before/k32_b.npy": {
+  "raw_tensors/before/k32_b__lowercase.npy": {
     "sha256": "38daf87e021a757ed3dd272664ba53ecccc0e8e50d31d33a54017a639d8d5b3e",
     "bytes": 5816
   },
@@ -571,7 +571,7 @@
     "sha256": "4a7e1e914efa1ab4d3285b5cfbaaecf5991e5c412ebfe2a91b113aa5cc0d6a01",
     "bytes": 442496
   },
-  "raw_tensors/before/k64_u.npy": {
+  "raw_tensors/before/k64_u__lowercase.npy": {
     "sha256": "9d6faf5b02dbd35c8f8abdd4f9915a8c81e8b6476a6a8c11222a640add5132c7",
     "bytes": 640
   },
@@ -579,7 +579,7 @@
     "sha256": "1bb6cff68168df5f4854fe6f146b9c3e9c6728b9384853cd906d7b7f00835e65",
     "bytes": 796800
   },
-  "raw_tensors/before/k64_b.npy": {
+  "raw_tensors/before/k64_b__lowercase.npy": {
     "sha256": "b466d6be1066862ca5e8585c83c309f233a04b0912405e0bb2610b57a054a008",
     "bytes": 6352
   },
@@ -915,7 +915,7 @@
     "sha256": "bc34888615da7bba6f36d6932afd6ed728b696c27e50e248035ba3aaed8c63cf",
     "bytes": 884864
   },
-  "raw_tensors/after/a.npy": {
+  "raw_tensors/after/a__lowercase.npy": {
     "sha256": "75549bd43f9d03ca3e364ea3afb4b4f6e309a9a8e668bdc905deb36c7b11157e",
     "bytes": 512
   },
@@ -923,7 +923,7 @@
     "sha256": "1bd9248bd90879e3c5ab9d206aa9de015a4282d0876d7940597c3b09a4dc6b61",
     "bytes": 393344
   },
-  "raw_tensors/after/b.npy": {
+  "raw_tensors/after/b__lowercase.npy": {
     "sha256": "10c1b5b14d5b502ff49bbfb446b0129468b497e49f843fe390e5bafc1f50a3f9",
     "bytes": 4224
   },
@@ -1371,7 +1371,7 @@
     "sha256": "0bc37b249e8087936f623cb4453d8919c9083c81a044afe9acad672459148506",
     "bytes": 5960
   },
-  "raw_tensors/after/local_a.npy": {
+  "raw_tensors/after/local_a__lowercase.npy": {
     "sha256": "f316bfdd289d5507c0edc04607219495ebac55e7bc72e24a5521003104d3948e",
     "bytes": 344
   },
@@ -1387,7 +1387,7 @@
     "sha256": "3b5a067fcf28aef981fffeb13530b8129629b6472da91ebaeeaefaf43abe3a27",
     "bytes": 442496
   },
-  "raw_tensors/after/k16_u.npy": {
+  "raw_tensors/after/k16_u__lowercase.npy": {
     "sha256": "c9511bbb34c89ddafbc3aa6e098c3778c1fb866a2669ff0480b602982ab0632f",
     "bytes": 640
   },
@@ -1395,7 +1395,7 @@
     "sha256": "65284a59db30f090316cbffc092fb000c8358cf0389f97c1b8e9d6d3eac3db9b",
     "bytes": 676480
   },
-  "raw_tensors/after/k16_b.npy": {
+  "raw_tensors/after/k16_b__lowercase.npy": {
     "sha256": "d0f05439d3a02c69b180f660b7e10bc9b320392b80244cb03af612b4e82bc6dc",
     "bytes": 5412
   },
@@ -1431,7 +1431,7 @@
     "sha256": "f7d33c492c9467e7de03def4bfa02e363572886398363d27ba2b3a623c938638",
     "bytes": 442496
   },
-  "raw_tensors/after/k32_u.npy": {
+  "raw_tensors/after/k32_u__lowercase.npy": {
     "sha256": "0f1791a6698ad55b65ca273b5e763a91f27b6d30a6dbc22cefabbfb13bd0f552",
     "bytes": 640
   },
@@ -1439,7 +1439,7 @@
     "sha256": "2c0b2a9c131381cc7b4f6c173273eb22b3367af8426c3904f1f83faf02784c84",
     "bytes": 728192
   },
-  "raw_tensors/after/k32_b.npy": {
+  "raw_tensors/after/k32_b__lowercase.npy": {
     "sha256": "38daf87e021a757ed3dd272664ba53ecccc0e8e50d31d33a54017a639d8d5b3e",
     "bytes": 5816
   },
@@ -1475,7 +1475,7 @@
     "sha256": "4a7e1e914efa1ab4d3285b5cfbaaecf5991e5c412ebfe2a91b113aa5cc0d6a01",
     "bytes": 442496
   },
-  "raw_tensors/after/k64_u.npy": {
+  "raw_tensors/after/k64_u__lowercase.npy": {
     "sha256": "9d6faf5b02dbd35c8f8abdd4f9915a8c81e8b6476a6a8c11222a640add5132c7",
     "bytes": 640
   },
@@ -1483,7 +1483,7 @@
     "sha256": "1bb6cff68168df5f4854fe6f146b9c3e9c6728b9384853cd906d7b7f00835e65",
     "bytes": 796800
   },
-  "raw_tensors/after/k64_b.npy": {
+  "raw_tensors/after/k64_b__lowercase.npy": {
     "sha256": "b466d6be1066862ca5e8585c83c309f233a04b0912405e0bb2610b57a054a008",
     "bytes": 6352
   },

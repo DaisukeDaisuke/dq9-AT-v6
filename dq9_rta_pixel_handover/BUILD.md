@@ -2,9 +2,11 @@
 
 ## 0. 構成と保全範囲
 
-本ZIPは旧ZIPを別途要求しない。独自コード、ラベル、直接計算済み重み、初期化子、グラフ、評価ログを収録した。`original/` は当初の再構築キットを一切変更せず展開した内容。`provenance/dq9_full_reproducible_original.zip` は内部ZIPの原本（SHA-256 `2575f0be5e454e387e5c732df7548768616ba7d2ef4daf8529abbb98e09434ee`）。`release/dq9_ocr_roi_refinement/` は旧OCR/ROIキットの原本コードとパッチ。生成可能なONNXを除いた。`provenance/` に変更前の接続コード、各監査資料を保全。`backup/raw_tensors/` は当時の独立した重みスナップショット。ROM本体、抽出アセット、全動画、v4、実行バイナリは同梱しない。
+本ZIPは旧ZIPを別途要求しない。独自コード、ラベル、直接計算済み重み、初期化子、グラフ、評価ログを収録した。`original/` は当初の再構築キットを一切変更せず展開した内容。内部ZIPの原本（SHA-256 `2575f0be5e454e387e5c732df7548768616ba7d2ef4daf8529abbb98e09434ee`）は `original/` に展開済みであるため、重複するZIP本体はGit版に収録しない。`release/dq9_ocr_roi_refinement/` は旧OCR/ROIキットの原本コードとパッチ。生成可能なONNXを除いた。`provenance/` に変更前の接続コード、各監査資料を保全。`backup/raw_tensors/` は当時の独立した重みスナップショット。ROM本体、抽出アセット、全動画、v4、実行バイナリは同梱しない。
 
 教師 `backup/teacher/bank.npz` は実測時の10種の原本であり、過去のROM教師と同一の再生成がこのバンクについて確認されていないため例外として収録。原本を置き換えず、再生成物は別パスへ。元動画・欠損補完バイトは収録しない。動画の不足は第5節を参照。モデル再生成には動画不要。
+
+Windows互換のため、`backup/raw_tensors/before/` と `after/` では大文字名と競合する小文字側の9テンソルを各ディレクトリで改名した。`a.npy`、`b.npy`、`k16_b.npy`、`k16_u.npy`、`k32_b.npy`、`k32_u.npy`、`k64_b.npy`、`k64_u.npy`、`local_a.npy` の拡張子直前に `__lowercase` を付加している（例：`a__lowercase.npy`）。元のテンソル名はこの接尾辞を除いた名前であり、大文字側の名前と全テンソルのバイト列は変更していない。`provenance/backup_manifest.json` と `SHA256SUMS` は収録パスに対応する。
 
 ## 1. 展開・依存関係
 
