@@ -13,7 +13,7 @@ struct Batch {Engine e;vector<int> z;};
 struct Stats {uint64_t steps=0,requests=0,splits=0,merges=0,children=0,shared=0;int first_frame=-1,first_y=-1,first_children=0;string first_site;};
 template<class T>void put(string& k,T x){k.append(reinterpret_cast<const char*>(&x),sizeof x);}
 void putv(string& k,V p){put(k,p.x);put(k,p.y);put(k,p.z);}
-string key(const Engine& e,bool with_y=true){string k;put(k,e.here);put(k,e.timer);put(k,e.zone);put(k,e.tod);put(k,e.unsupported);put(k,e.snapshot_origin);if(with_y)put(k,e.rng.y);put(k,e.actors.size());for(auto& a:e.actors){put(k,a.node);put(k,a.species);put(k,a.group);put(k,a.born);putv(k,a.p);putv(k,a.facing);put(k,a.state);put(k,a.clock);put(k,a.detect);put(k,a.birth_node);put(k,a.slot);put(k,a.initial_id);put(k,a.previous);put(k,a.mode);put(k,a.flag17d);put(k,a.flag17b);put(k,a.flag17c);put(k,a.target);}return k;}
+string key(const Engine& e,bool with_y=true){string k;put(k,e.here);put(k,e.timer);put(k,e.zone);put(k,e.tod);put(k,e.unsupported);put(k,e.snapshot_origin);if(with_y)put(k,e.rng.y);put(k,e.actors.size());for(auto& a:e.actors){put(k,a.node);put(k,a.species);put(k,a.group);put(k,a.born);putv(k,a.p);putv(k,a.facing);put(k,a.state);put(k,a.clock);put(k,a.detect);put(k,a.birth_node);put(k,a.slot);put(k,a.initial_id);put(k,a.previous);put(k,a.mode);put(k,a.flag17d);put(k,a.flag17b);put(k,a.flag17c);put(k,a.target);put(k,a.yaw_raw);put(k,a.walk_goal);}return k;}
 string occ(const Engine& e){vector<int> v;for(auto& a:e.actors)v.push_back(a.node);sort(v.begin(),v.end());string s;for(int a:v)put(s,a);return s;}
 // Compile the deterministic player-only part once per whole path hypothesis.
 // Match advance's initial nearest node and subsequent player-node updates.

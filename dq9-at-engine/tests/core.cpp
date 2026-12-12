@@ -32,5 +32,9 @@ int main(){
  // Reciprocal rounding gives 4100 rather than 4096 for the segment
  // direction, so the projected point is not the real-number foot.
  assert((projected==Q{20504,0,0}));
+ int yaw=18605;
+ auto moved=walking_step({-177201,824,-1714},yaw,6178,2,0xe6);
+ assert(yaw==16989);
+ assert((moved==Q{-177263,824,-1754}));
  cout<<"LCG jump, scaled selection, geometric threshold: PASS\n";
 }

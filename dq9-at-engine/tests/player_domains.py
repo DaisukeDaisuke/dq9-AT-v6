@@ -2,7 +2,7 @@
 import sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from player.node_domains import build, cells, direct_spawn_guards, node_at
+from player.node_domains import build, cells, direct_spawn_guards, node_at,path_boxes,translated_origin,marker_boxes
 from player.image_clock import schedule
 
 nodes=[{"id":9,"xyz":(-1,0,0),"adj":[1]},
@@ -23,4 +23,11 @@ obs=[{"changed_pixels":4000 if f in (5,7,9,12,14,16) else 0,
 timing,gaps=schedule(obs,20,2,0)
 assert gaps==[(9,12)]
 assert timing[8:14]==[(0,33),(0,0),(50,0),(0,50),(33,0),(0,33)]
+boxes=[((0,4095),(819,819),(0,0)),((4096,8191),(819,819),(0,0)),((8192,12287),(819,819),(0,0))]
+assert path_boxes(boxes,1541) is None
+assert path_boxes(boxes,2049) is not None
+assert translated_origin([((0,2),),((4,6),)],[(0,),(3,)])==((1,2),)
+assert translated_origin([((0,2),),((6,8),)],[(0,),(3,)]) is None
+fixture={"positions":[{}, {}, {}],"entry":{"raw":[0,0,0]},"chosen_track":{"1":[[0,0],[0,0]],"2":[[1,1],[0,0]]}}
+assert marker_boxes(fixture,3,1,0,3)[-1][0]==(-2,4)
 print("ROM node-cell DAG, Q12 guard boundaries, image cadence hypotheses: PASS")

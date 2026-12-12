@@ -11,7 +11,7 @@ int main(int argc,char** argv){try{
  map<int,Map> maps;for(auto [z,s]:vector<pair<int,string>>{{20001,"F01P00.bin"},{20002,"F02P00.bin"},{20063,"F63P00.bin"}})maps[z]=read_graph(dir+"/"+s);read_groups(read(dir+"/encfld.bin"),maps);
  Engine root;root.chase=true;root.tod=tod;root.behaviour=make_shared<const map<int,Behaviour>>(read_behaviour(read(dir+"/fld_mons_data.bin")));
  vector<Engine> engines(hi-lo+1,root),baseline=engines;
- for(int z=lo;z<=hi;++z)engines[z-lo].rng.s=baseline[z-lo].rng.s=jump(seed,z);
+ for(int z=lo;z<=hi;z++)engines[z-lo].rng.s=baseline[z-lo].rng.s=jump(seed,z);
  ofstream out(argv[3]),final(string(argv[3])+".final.tsv");
  out<<"frame\toccupancy_patterns\tmodal_count\tY_values\tminY\tmaxY\tcommon_delta\tunsupported\tgeometry_candidates\n";
  final<<"Z\tY\tA\tunsupported\n";

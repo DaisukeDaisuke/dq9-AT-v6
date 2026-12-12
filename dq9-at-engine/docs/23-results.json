@@ -1,0 +1,95 @@
+{
+  "scope": "finite hypotheses, not certified",
+  "local": {
+    "1023": {
+      "Y": [
+        1,
+        2
+      ],
+      "joint": 10002
+    },
+    "4026": {
+      "Y": [
+        2
+      ],
+      "species57": 1966,
+      "node53": 865,
+      "node54": 1221
+    }
+  },
+  "image": {
+    "frames_input": 315,
+    "end": 312,
+    "paths": 20,
+    "vertices": 1486,
+    "edges": 1485,
+    "comparison": {
+      "checks": 31206240,
+      "missing": 0,
+      "mismatch": 0
+    },
+    "observation": [
+      {
+        "frame": 300,
+        "species": [
+          57
+        ],
+        "track": "cactus"
+      },
+      {
+        "frame": 312,
+        "species": [
+          57
+        ],
+        "track": "cactus"
+      }
+    ],
+    "model_counts": {
+      "no_observation": [
+        5001,
+        10002,
+        5012
+      ],
+      "manual": [
+        3740,
+        4945,
+        3348
+      ],
+      "ideal": [
+        665,
+        691,
+        666
+      ]
+    },
+    "independent_truth": {
+      "joint": [
+        2332,
+        44,
+        2376
+      ],
+      "consistent_paths": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15
+      ],
+      "truth_interval": [
+        48,
+        312
+      ]
+    }
+  },
+  "regression_exit": 0
+}

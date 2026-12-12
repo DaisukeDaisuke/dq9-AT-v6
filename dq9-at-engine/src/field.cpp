@@ -81,11 +81,12 @@ int player_node(const Map& m,V p){p={floor(p.x),floor(p.y),floor(p.z)};int best=
 struct Actor{int node,species,group,born;V p; V facing{}; int state=0,clock=0,detect=0;
  int birth_node=-1,slot=-1,initial_id=0,previous=0,mode=1,flag17d=0,flag17b=0,flag17c=0,target=-1,species_y=0;
  uint64_t species_domain=0; // deferred positive-weight group rows
+ int yaw_raw=-1,walk_goal=-1;
  int identity()const{return initial_id?initial_id:born;}
  int origin_node()const{return birth_node<0?node:birth_node;}
 };
-struct Behaviour{int detect,weak,strong;};
-map<int,Behaviour> read_behaviour(const Bytes& b){map<int,Behaviour> r;for(size_t p=16;p+4<=b.size();){auto tag=u32(b,p);if(tag==0xffffffffu)break;int n=(tag>>16)&255;if((tag&65535)==0x65&&n>=7){auto w=u32(b,p+20);r[int(u32(b,p+8))]={int((w>>6)&7),int((w>>12)&7),int((w>>9)&7)};}p+=4+n*4;}return r;}
+struct Behaviour{int detect,weak,strong;int speed=2,mode=1;};
+map<int,Behaviour> read_behaviour(const Bytes& b){map<int,Behaviour> r;for(size_t p=16;p+4<=b.size();){auto tag=u32(b,p);if(tag==0xffffffffu)break;int n=(tag>>16)&255;if((tag&65535)==0x65&&n>=7){auto w=u32(b,p+20);r[int(u32(b,p+8))]={int((w>>6)&7),int((w>>12)&7),int((w>>9)&7),int((w>>3)&7),int(w&7)};}p+=4+n*4;}return r;}
 struct Choice {vector<int> candidates; int best=-1;};
 // Geometry is a function of the protagonist path and ROM graph, not Z.
 // Keep the ROM-order candidates and their directional scores. Occupancy
@@ -179,6 +180,7 @@ struct Engine{int here=-1,timer=0,zone=0,tod=0;vector<Actor> actors;Random rng;i
       auto q=it->second;action=0;
       if(x.state==1&&x.detect+dt>=2000&&q.detect>=1&&q.detect<=4&&l>0&&l<(q.detect%2?3.5:7.5)&&(q.detect>=3||dot(d,x.facing)/l>0xb50/4096.))action=1;
       if(x.state==10&&x.clock+dt>225)action=q.weak==1?2:q.weak==0?3:4;
+      if(x.state==2)action=10+q.speed;
      }
      possible.insert(action);
     }
@@ -202,6 +204,25 @@ struct Engine{int here=-1,timer=0,zone=0,tod=0;vector<Actor> actors;Random rng;i
   if(x.species>=0||!defer_species){auto it=behaviour->find(x.species);if(it==behaviour->end()){unsupported=true;return;}b=it->second;}
   x.clock+=dt;if(x.state!=0)x.detect+=dt;
   auto change=[&](int s){if(x.state!=s){x.previous=x.state;x.state=s;x.clock=0;}};
+  if(m&&x.state==2){
+   // Conditional ordinary movement branch, never a certificate for
+   // unknown collision, animation, pause or ground rules.
+   unsupported=true;
+   auto target=find_if(m->nodes.begin(),m->nodes.end(),[&](const Node& n){return n.id==x.target;});
+   if(target==m->nodes.end()||b.speed<0||b.speed>3)return;
+   auto q=raw_q12(x.p),dest=raw_q12(target->p);
+   if(x.yaw_raw<0)x.yaw_raw=rom_geometry::atan_yaw(raw_q12(x.facing));
+   if(x.walk_goal<0)x.walk_goal=rom_geometry::atan_yaw(rom_geometry::sub(dest,q));
+   static constexpr int speeds[]={0,0x9a,0xe6,0x1c2};
+   int ticks=dt==33?2:dt==50?3:dt==16||dt==17?1:0;
+   if(!ticks)return;
+   q=rom_geometry::walking_step(q,x.yaw_raw,x.walk_goal,ticks,speeds[b.speed]);
+   x.p=world_q12(q);x.facing=world_q12(rom_geometry::facing_q12(x.yaw_raw));
+   auto delta=rom_geometry::sub(dest,q);delta[1]=0;
+   x.walk_goal=rom_geometry::atan_yaw(delta);
+   if(rom_geometry::length(delta)<0x1000){change(1);x.walk_goal=-1;}
+   return;
+  }
   if(x.state==0&&x.clock>1000){change(1);return;}
   if(x.state==1&&x.detect>=2000&&b.detect>=1&&b.detect<=4&&l>0&&l<(b.detect%2?3.5:7.5)&&(b.detect>=3||dot(d,x.facing)/l>0xb50/4096.)){change(10);return;}
   if(x.state==10&&x.clock>225){change(b.weak==1?4:b.weak==0?5:99);return;}
@@ -215,7 +236,7 @@ struct Engine{int here=-1,timer=0,zone=0,tod=0;vector<Actor> actors;Random rng;i
    // targetNodeId is unchanged. 02076fdc rejects only distance < 1.
    // A rejected enter keeps state/time; the first-request flag remains set.
    bool want_move=!c.blocked;
-  if(want_move&&rom_geometry::distance(raw_q12(x.p),raw_q12(m->nodes[c.node].p))>=0x1000){x.flag17d|=0x40;change(2);unsupported=true;}
+  if(want_move&&rom_geometry::distance(raw_q12(x.p),raw_q12(m->nodes[c.node].p))>=0x1000){x.flag17d|=0x40;change(2);x.walk_goal=rom_geometry::atan_yaw(rom_geometry::sub(raw_q12(m->nodes[c.node].p),raw_q12(x.p)));unsupported=true;}
   }else if(x.state==2||x.state==3||x.state==5||x.state==6){unsupported=true;}
  }
  void move(V p,int dt){for(auto& x:actors)move_one(x,p,dt);}
@@ -243,7 +264,7 @@ struct Engine{int here=-1,timer=0,zone=0,tod=0;vector<Actor> actors;Random rng;i
   int weight=0;vector<int> classes;for(auto e:g.entries){weight+=e.second;if(rng.tape)classes.insert(classes.end(),e.second,defer_species?0:e.first);}int pick=rng.scale("species",weight,classes),species=-1;for(auto e:g.entries){if(pick<e.second){species=e.first;break;}pick-=e.second;}
   if(species<0)return;pos.y=a.p.y;V facing=a.p-pos;double len=norm(facing);if(len>0)facing=facing*(1/len);
   int slot=0;while(any_of(actors.begin(),actors.end(),[&](const Actor& x){return x.slot==slot;}))++slot;
-  Actor newborn{to,species,g.id,f,pos,facing};if(defer_species){
+  Actor newborn{to,species,g.id,f,pos,facing};newborn.yaw_raw=rom_geometry::atan_yaw(raw_q12(a.p-pos));if(defer_species){
    if(g.entries.size()>64)throw runtime_error("species domain too large");
    newborn.species=-1;newborn.species_y=rng.y;
    for(size_t i=0;i<g.entries.size();++i)if(g.entries[i].second>0)newborn.species_domain|=uint64_t(1)<<i;

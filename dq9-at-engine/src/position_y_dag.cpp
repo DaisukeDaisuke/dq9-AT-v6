@@ -2,7 +2,7 @@
 // Model-only experiment, not a certificate of ROM completeness.
 #define DQ9_MICRO_SLIDE_LIBRARY
 #include "micro_slide.cpp"
-struct Draw {int y,shape,cls;bool consumes;string site;};
+struct Draw {int y,shape,cls;bool consumes;string site;bool operator==(const Draw&)const=default;};
 struct Transition {Engine state;vector<Draw> draws;};
 string symkey(const Engine& e){
  string k=key(e);
@@ -31,7 +31,7 @@ struct Compiler {
  }
 };
 struct Vertex {int f,y;bool unsupported;};
-struct Arc {int u,v,f,y;vector<Draw> draws;int support;};
+struct Arc {int u,v,f,y;vector<Draw> draws;int support;uint64_t paths=1;};
 struct State {Engine e;int v;vector<int> support;};
 struct Arrival {int u;vector<Draw> draws;vector<int> support;};
 struct Pending {Engine e;vector<Arrival> in;};
@@ -40,6 +40,7 @@ struct Graph {
  vector<int> terminals;size_t expanded=0, dormant=0, merges=0, peak=0;
  set<int> checkpoints;
  vector<string> node_rows;
+ size_t path_count=1;
  // Preserve state context, not only the projected (frame,Y) vertex.
  // Species expressions retain the original draw and group-entry domain.
  void record_nodes(int id,int frame,const Engine& e){
@@ -131,14 +132,15 @@ struct Graph {
    ofstream nodes(path+".nodes.tsv");nodes<<"vertex\tframe\tY\tunsupported\tactors\n";
    for(auto& line:node_rows)nodes<<line<<'\n';
   }
-  ofstream meta(path+".meta.tsv");meta<<"complete\tlast_frame\ttarget_frame\tseed_filtered\n"<<complete<<'\t'<<max_frame<<'\t'<<target_frame<<'\t'<<seed_filtered<<'\n';
-  ofstream out(path+".edges.tsv");out<<"parent\tchild\tend_frame\tend_Y\tsupport\trequests(y:shape:class:consumes:site)\n";
-  for(auto& a:arcs){out<<a.u<<'\t'<<a.v<<'\t'<<a.f<<'\t'<<a.y<<'\t'<<a.support<<'\t';for(auto& q:a.draws)out<<q.y<<':'<<q.shape<<':'<<q.cls<<':'<<q.consumes<<':'<<q.site<<',';out<<'\n';}
+  ofstream meta(path+".meta.tsv");meta<<"complete\tlast_frame\ttarget_frame\tseed_filtered";if(path_count>1)meta<<"\tpath_count";meta<<'\n'<<complete<<'\t'<<max_frame<<'\t'<<target_frame<<'\t'<<seed_filtered;if(path_count>1)meta<<'\t'<<path_count;meta<<'\n';
+  ofstream out(path+".edges.tsv");out<<"parent\tchild\tend_frame\tend_Y\tsupport\trequests(y:shape:class:consumes:site)";if(path_count>1)out<<"\tpaths";out<<'\n';
+  for(auto& a:arcs){out<<a.u<<'\t'<<a.v<<'\t'<<a.f<<'\t'<<a.y<<'\t'<<a.support<<'\t';for(auto& q:a.draws)out<<q.y<<':'<<q.shape<<':'<<q.cls<<':'<<q.consumes<<':'<<q.site<<',';if(path_count>1)out<<'\t'<<a.paths;out<<'\n';}
   ofstream vs(path+".vertices.tsv");vs<<"id\tframe\tY\tunsupported\n";for(size_t i=0;i<vertices.size();i++)vs<<i<<'\t'<<vertices[i].f<<'\t'<<vertices[i].y<<'\t'<<vertices[i].unsupported<<'\n';
   ofstream cs(path+".classes.tsv");cs<<"shape\tclass\traw_intervals\n";
   for(size_t i=0;i<compiler.g.classes.size();i++){auto& c=compiler.g.classes[i];for(size_t j=0;j<c.representative.size();j++){cs<<i<<'\t'<<j<<'\t';for(int r=0;r<32768;){if(c.raw_class[r]!=(int)j){++r;continue;}int b=r;while(r+1<32768&&c.raw_class[r+1]==(int)j)++r;cs<<b<<'-'<<r<<',';++r;}cs<<'\n';}}
  }
 };
+#ifndef DQ9_POSITION_Y_DAG_LIBRARY
 int main(int argc,char** argv){try{
  set<int> checkpoints;
  if(argc>1&&string(argv[argc-1]).rfind("--nodes=",0)==0){
@@ -196,3 +198,4 @@ int main(int argc,char** argv){try{
  }
  cout<<"independent_checks="<<checks<<" audit_Z="<<watch<<" watch_first_unsupported="<<first_unsupported<<" watch_finalY="<<brute[watch-lo].rng.y<<endl;
  }catch(const exception& e){cerr<<e.what()<<'\n';return 1;}}
+#endif

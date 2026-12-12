@@ -11,6 +11,7 @@ Engine read_snapshot(const string& path,const map<int,Map>& maps,int zone,
   if(!(in>>a.slot>>a.node>>a.species>>a.group>>x>>y>>z>>yaw>>a.state>>a.previous>>a.mode>>a.clock>>a.detect>>a.flag17d>>a.flag17b>>a.flag17c>>a.target)
      ||a.slot<0||a.slot>=12||a.node<0||a.node>=int(m.nodes.size())||!slots.insert(a.slot).second)throw runtime_error("bad snapshot actor");
   a.p={x/4096.,y/4096.,z/4096.};a.facing={sin(yaw/4096.),0,cos(yaw/4096.)};
+  a.yaw_raw=yaw;
   a.initial_id=-1-a.slot;a.birth_node=a.node; // origin, not a known birth
   initial.actors.push_back(a);
  }

@@ -23,6 +23,9 @@ def compile_graph(prefix):
     meta=list(read_tsv(Path(str(prefix)+".meta.tsv")))
     if len(meta)!=1 or meta[0]["complete"]!="1" or meta[0]["last_frame"]!=meta[0]["target_frame"]:
         raise ValueError("UNRESOLVED_LIMIT: graph did not reach requested end")
+    path_count=int(meta[0].get("path_count",1))
+    if not 1<=path_count<=64:raise ValueError("invalid path domain")
+    path_full=(1<<path_count)-1
     vertices = [(int(r["frame"]), int(r["Y"]), int(r["unsupported"]))
                 for r in read_tsv(Path(str(prefix)+".vertices.tsv"))]
     edges, outgoing, incoming = [], defaultdict(list), defaultdict(list)
@@ -34,13 +37,20 @@ def compile_graph(prefix):
                 a,b,c,d,site = token.split(":")
                 draws.append([f,int(a),int(b),int(c),int(d),site])
         i = len(edges)
-        edges.append([u,v,f,y,draws])
+        paths=int(r.get("paths",path_full))
+        if paths<=0 or paths&~path_full:raise ValueError("invalid edge path mask")
+        edges.append([u,v,f,y,draws,paths])
         outgoing[u].append(i)
         if v >= 0:
             incoming[v].append(i)
     keep = {i for i in range(len(vertices))
             if i == 0 or len(incoming[i]) != 1 or len(outgoing[i]) != 1
             or edges[outgoing[i][0]][1] < 0}
+    nodefile=Path(str(prefix)+".nodes.tsv")
+    saved={}
+    if nodefile.exists():
+        saved={int(r["vertex"]):r["actors"] for r in read_tsv(nodefile)}
+        keep.update(saved)
     # Distinct state contexts are retained even when (frame,Y) is shared.
     contexts = sorted(keep)
     ctx_id = {u:i for i,u in enumerate(contexts)}
@@ -49,12 +59,13 @@ def compile_graph(prefix):
     compact = []
     for u in contexts:
         for i in outgoing[u]:
-            _,v,f,y,draws = edges[i]
+            _,v,f,y,draws,paths = edges[i]
             events = draws.copy()
             while v >= 0 and v not in keep:
-                _,v,f,y,draws = edges[outgoing[v][0]]
+                _,v,f,y,draws,p = edges[outgoing[v][0]]
                 events.extend(draws)
-            compact.append([ctx_id[u],ctx_id[v] if v>=0 else -1,f,y,events])
+                paths &= p
+            if paths:compact.append([ctx_id[u],ctx_id[v] if v>=0 else -1,f,y,events,paths])
     # Order by source time: each real edge increases frame strictly.
     compact.sort(key=lambda a: (vertices[contexts[a[0]]][0],a[0],a[2],a[1]))
     classes = []
@@ -63,6 +74,7 @@ def compile_graph(prefix):
                   for s in r["raw_intervals"].rstrip(",").split(",") if s]
         classes.append([int(r["shape"]),int(r["class"]),ranges])
     return dict(y_vertices=y_keys,source_complete=True,seed_filtered=meta[0]["seed_filtered"]=="1",
+                path_count=path_count,observation_contexts={ctx_id[u]:a for u,a in saved.items()},
                 contexts=[[y_id[tuple(vertices[u][:2])],vertices[u][2]]
                           for u in contexts],
                 edges=compact,classes=classes,
@@ -102,45 +114,49 @@ def replay(g, seed, lo, hi):
                 mask_cache[k]=int.from_bytes(b,"little")
         return mask_cache[k]
     ctx=g["contexts"]; verts=g["y_vertices"]
-    reach=[0]*len(ctx);reach[0]=full
+    count=int(g.get("path_count",1))
+    if not 1<=count<=64:raise ValueError("invalid path count")
+    reach=[{} for _ in ctx];reach[0]={p:full for p in range(count)}
     end=max(f for f,y in verts)
     by_frame=[defaultdict(int) for _ in range(end+1)]
     dormant=0
-    for u,v,f,y,events in g["edges"]:
-        m=reach[u]
-        if not m: continue
-        for _,dy,sh,cl,_,_ in events:
-            m &= mask(dy,sh,cl)
-            if not m: break
-        if not m: continue
-        if v<0:
-            dormant |= m
-            continue
-        if reach[v]&m: raise ValueError("nonexclusive paths merged")
-        reach[v] |= m
-        start,current=verts[ctx[u][0]]
-        event_frames=defaultdict(list)
-        for t,dy,sh,cl,consumes,site in events:
-            event_frames[t].append((dy,consumes))
-        for t in range(start+1,f+1):
-            for dy,c in event_frames.get(t,[]):
-                if c:
-                    if dy!=current+1: raise ValueError("noncontiguous consumption")
-                    current=dy
-                elif dy>current:
-                    raise ValueError("read of future draw")
-            by_frame[t][current]|=m
-        if current!=y: raise ValueError("bad edge Y")
-    covered=0; final={}
+    for edge in g["edges"]:
+        u,v,f,y,events=edge[:5]
+        paths=edge[5] if len(edge)>5 else (1<<count)-1
+        for p,m in reach[u].items():
+            if not paths&(1<<p):continue
+            for _,dy,sh,cl,_,_ in events:
+                m &= mask(dy,sh,cl)
+                if not m: break
+            if not m: continue
+            if v<0:
+                dormant |= m
+                continue
+            if reach[v].get(p,0)&m:raise ValueError("nonexclusive within fixed pose path")
+            reach[v][p]=reach[v].get(p,0)|m
+            start,current=verts[ctx[u][0]]
+            event_frames=defaultdict(list)
+            for t,dy,sh,cl,consumes,site in events:event_frames[t].append((dy,consumes))
+            for t in range(start+1,f+1):
+                for dy,c in event_frames.get(t,[]):
+                    if c:
+                        if dy!=current+1:raise ValueError("noncontiguous consumption")
+                        current=dy
+                    elif dy>current:raise ValueError("read of future draw")
+                by_frame[t][current]|=m
+            if current!=y:raise ValueError("bad edge Y")
+    covered=[0]*count; final={}
     for u in g["terminals"]:
-        m=reach[u]
-        if not m: continue
-        if covered&m: raise ValueError("nonexclusive terminals")
-        covered|=m
-        y=verts[ctx[u][0]][1]
-        final[y]=final.get(y,0)|m
-    complete=(covered==full and not dormant)
-    return dict(complete=complete,terminal_covered=covered.bit_count(),
+        for p,m in reach[u].items():
+            if covered[p]&m:raise ValueError("nonexclusive terminal within fixed pose path")
+            covered[p]|=m
+            y=verts[ctx[u][0]][1]
+            final[y]=final.get(y,0)|m
+    complete=(all(m==full for m in covered) and not dormant)
+    union=0
+    for m in covered:union|=m
+    return dict(complete=complete,terminal_covered=union.bit_count(),
+                path_covered=[m.bit_count() for m in covered],joint_ZY=sum(m.bit_count() for m in final.values()),
                 dormant_supported=dormant.bit_count(),
                 final_Y={y:m.bit_count() for y,m in sorted(final.items())},
                 contexts=len(ctx),Y_vertices=len(verts),edges=len(g["edges"])), by_frame
@@ -160,6 +176,7 @@ def main():
         g=json.loads(a.graph.read_text(encoding="utf-8"))
         result,frames=replay(g,a.seed,a.lo,a.hi)
         if a.verify:
+            if g.get("path_count",1)!=1:raise ValueError("fixed-path TSV is not a multi-path reference")
             if not result["complete"]: raise ValueError("incomplete support")
             for r in read_tsv(a.verify):
                 f=int(r["frame"]); d=frames[f]

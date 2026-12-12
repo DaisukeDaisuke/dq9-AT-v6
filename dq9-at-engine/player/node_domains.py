@@ -61,9 +61,9 @@ def node_at(nodes, raw):
                key=lambda i: sum(abs(a-b) for a,b in zip(xyz,nodes[i]["xyz"])))
 
 
-def marker_boxes(player, end, lag, height, max_step):
+def marker_boxes(player, end, lag, height, max_step, entry_frame=1):
     """Intersect Q12 marker rectangles and forward/backward speed envelopes."""
-    if max_step < 0 or not 1 <= end <= len(player["positions"]):
+    if max_step < 0 or not 1 <= entry_frame <= end <= len(player["positions"]):
         raise ValueError("bad horizon or displacement bound")
     entry = player.get("entry")
     if entry is None or not player.get("chosen_track"):
@@ -72,14 +72,14 @@ def marker_boxes(player, end, lag, height, max_step):
     source = len(player["positions"])
     rects = [None]*end
     for i in range(end):
-        j = max(0,min(source-1,i+lag))
-        if str(j) in track:
+        j = i+lag
+        if 0 <= j < source and str(j) in track:
             x,z = track[str(j)]
             rects[i] = ((math.ceil(x[0]),math.floor(x[1])),
                         (height,height),
                         (math.ceil(z[0]),math.floor(z[1])))
-    rects[0] = tuple((int(v),int(v)) for v in entry["raw"])
-    if rects[0][1] != (height,height):
+    anchor = tuple((int(v),int(v)) for v in entry["raw"])
+    if anchor[1] != (height,height):
         raise ValueError("entry and height hypothesis differ")
     def expand(r):
         return ((r[0][0]-max_step,r[0][1]+max_step),(height,height),
@@ -91,6 +91,10 @@ def marker_boxes(player, end, lag, height, max_step):
         if any(x>y for x,y in r):
             raise ValueError("UNRESOLVED_POSITION: marker/speed hypothesis contradiction")
         return r
+    k=entry_frame-1
+    rects[k]=intersect(rects[k],anchor)
+    for i in range(k+1,end):rects[i]=intersect(rects[i],expand(rects[i-1]))
+    for i in range(k-1,-1,-1):rects[i]=intersect(rects[i],expand(rects[i+1]))
     for i in range(1,end):
         rects[i] = intersect(rects[i],expand(rects[i-1]))
     for i in range(end-2,-1,-1):
@@ -139,23 +143,30 @@ def gap(a,b):
 
 
 def build(nodes, boxes, max_step, budget=1000000):
-    """Keep predecessor relation between cells (not a union of node labels)."""
+    """Exact sub-box reachability for the relaxed L-infinity step bound.
+    Not a certificate of physical motion. Equal reachable boxes can merge;
+    merely intersecting boxes cannot replace each other.
+    """
+    if max_step<0:raise ValueError("negative step")
     layers, total = [],0
     for i,box in enumerate(boxes):
-        layer=[]
-        for c in cells(nodes,box):
-            if i:
-                parents=[j for j,p in enumerate(layers[-1])
-                         if gap(p["box"],c["box"])<=max_step]
-                if not parents:
-                    continue
-                c["parents"]=parents
-            else:
-                c["parents"]=[]
-            layer.append(c)
+        layer=[];index={}
+        def add(c,parents):
+            nonlocal total
+            key=(c["node"],c["box"])
+            if key in index:
+                layer[index[key]]["parents"].extend(parents)
+                return
+            index[key]=len(layer);c["parents"]=parents;layer.append(c)
             total+=1
-            if total>budget:
-                raise ValueError("UNRESOLVED_LIMIT: pose cell budget")
+            if total>budget:raise ValueError("UNRESOLVED_LIMIT: reachable pose-cell budget")
+        if i:
+            for j,p in enumerate(layers[-1]):
+                b=tuple((max(a,c-max_step),min(z,d+max_step)) for (a,z),(c,d) in zip(box,p["box"]))
+                if any(a>z for a,z in b):continue
+                for c in cells(nodes,b):add(c,[j])
+        else:
+            for c in cells(nodes,box):add(c,[])
         if not layer:
             raise ValueError(f"UNRESOLVED_POSITION at frame {i+1}")
         layers.append(layer)
@@ -170,6 +181,31 @@ def build(nodes, boxes, max_step, budget=1000000):
                 parents.update(c["parents"])
         support=parents
     return layers
+
+
+def path_boxes(boxes,max_step):
+    """Exact feasibility of a specified cell sequence under L-inf bound."""
+    if max_step<0:raise ValueError("negative step")
+    out=[]
+    for b in boxes:
+        b=tuple(tuple(a) for a in b)
+        if out:
+            b=tuple((max(x,a-max_step),min(y,z+max_step)) for (x,y),(a,z) in zip(b,out[-1]))
+        if any(x>y for x,y in b):return None
+        out.append(b)
+    return out
+
+
+def translated_origin(boxes,displacements):
+    """For p_t=p_0+d_t, intersect all B_t-d_t without independent offsets."""
+    if len(boxes)!=len(displacements):raise ValueError("different horizons")
+    origin=None
+    for b,d in zip(boxes,displacements):
+        if b is None:continue
+        b=tuple((x-v,y-v) for (x,y),v in zip(b,d))
+        origin=b if origin is None else tuple((max(x,a),min(y,z)) for (x,y),(a,z) in zip(origin,b))
+        if any(x>y for x,y in origin):return None
+    return origin
 
 
 def direct_spawn_guards(nodes, cell, target):

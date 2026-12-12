@@ -1,6 +1,6 @@
 """ROM + native screenshots -> correlated AT/path/Y model candidates.
 No DSM/DST/RAM or previous experiment data enters this process."""
-import argparse,base64,csv,json,pathlib,subprocess
+import argparse,base64,csv,json,pathlib,subprocess,sys
 from collections import defaultdict
 ROOT=pathlib.Path(__file__).resolve().parent
 from rom.rom_assets import Assets,nitro
@@ -68,6 +68,9 @@ def summarize(out,meta):
     (out/'history_summary.json').write_text(json.dumps(dict(certified=False,meaning='per detector group, alternative species; no independent identity or certainty claimed; not a hard filter',groups={g:{k:len(v) for k,v in d.items()} for g,d in groups.items()}),indent=2),encoding='utf-8')
 
 def main():
+    if len(sys.argv)>1 and sys.argv[1] in ("build-pose","observe-pose"):
+        from pose_pipeline import main as pose_main
+        return pose_main(sys.argv[1:])
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('rom');p.add_argument('frames');p.add_argument('out',type=pathlib.Path);p.add_argument('--seed',required=True);p.add_argument('--lo',type=int,required=True);p.add_argument('--hi',type=int,required=True)
     p.add_argument('--clock',type=int,nargs='+',required=True);p.add_argument('--height',type=int,nargs='+',required=True);p.add_argument('--active',type=int,nargs='+',required=True);p.add_argument('--entry-draws',type=int,nargs='+',default=[0],help='hypothesized pre-field initialization consumption, not a universal constant');p.add_argument('--phase',type=int,nargs='+',default=[0,1]);p.add_argument('--tod',type=int,nargs='+',default=[0,1]);p.add_argument('--offset',type=int,nargs='+',default=[-128,0,128]);p.add_argument('--lag',type=int,nargs='+',default=[-3,0,3]);p.add_argument('--stride',type=int,default=30);p.add_argument('--proposals',type=int,default=8);p.add_argument('--temporal',action='store_true',help='regenerate animated bank and attach relative colour/temporal diagnostics; no unvalidated classifier')
     p.add_argument('--feedback-rounds',type=int,choices=[0],default=0,help='legacy compatibility: only 0 is allowed; retrospective feedback is disconnected')

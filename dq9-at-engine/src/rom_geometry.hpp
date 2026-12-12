@@ -74,4 +74,29 @@ inline bool birth_position(Q from,Q to,Q p,bool same,Q& out){
 }
 // func_02073dfc: strict less-than, Q12 rounded distance.
 inline bool party_blocks(Q birth,Q member){return distance(birth,member)<0x3800;}
+// v4 ExtendedVectorMath.cpp; the generated table entries were compared
+// with all 129 atan entries and 8192 sin/cos halfwords in JPN ROM.
+inline int angle_wrap(int a){a%=0x6488;return a<0?a+0x6488:a;}
+inline int angle_diff(int a,int b){int d=b-a;if(d>0x3244)d-=0x6488;if(d<-0x3244)d+=0x6488;return d;}
+inline int atan_yaw(Q d){
+ d=normalize(d);
+ I x=std::abs(d[0]),z=std::abs(d[2]);if(!x&&!z)return 0;
+ static const auto lut=[](){std::array<int,129> a{};for(int i=0;i<=128;++i)a[i]=std::lround(std::atan(i/128.)*4096);return a;}();
+ int ang=x==z?3217:x<z?lut[std::min<I>(128,div(x,z)>>5)]:6434-lut[std::min<I>(128,div(z,x)>>5)];
+ if(d[2]<0)ang=0x3244-ang;
+ if(d[0]<0)ang=-ang;
+ return angle_wrap(ang);
+}
+inline Q facing_q12(int yaw){
+ static const auto lut=[](){std::array<Q,4096> a{};for(int i=0;i<4096;++i){double t=i*std::acos(-1.)/2048.;a[i]={std::lround(4096*std::sin(t)),0,std::lround(4096*std::cos(t))};}return a;}();
+ return lut[uint16_t((int64_t(yaw)*65536)/0x6488)>>4];
+}
+// 02033710 turn, 0203348c old speed and angular limit. Conditional
+// free-horizontal branch; ground, walls and pause flags are not solved.
+inline Q walking_step(Q p,int& yaw,int goal,int ticks,int speed){
+ int d=angle_diff(yaw,goal);
+ yaw=angle_wrap(yaw+std::clamp(d,-0x328*ticks,0x328*ticks));
+ I limit=mul(speed,4096-div(std::abs(angle_diff(yaw,goal)),0x3244));
+ return add(p,scale(facing_q12(yaw),std::min<I>(speed,limit)*ticks));
+}
 }
