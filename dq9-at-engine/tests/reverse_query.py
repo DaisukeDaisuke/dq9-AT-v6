@@ -49,6 +49,45 @@ def run():
         expected={z+3 for z in range(37,500) if r[z+1]<=16384 and r[z+3]>16384}
         assert set(got["current_AT"])==expected and got["histories"]==len(expected)
         assert not got["certified"]
+        from at_relation import compile_query, slide, advance
+        from at_chain import chain, span
+        for n in range(10):
+            assert span(5,n)==sum(1<<x for x in set(range(n+1))|set(range(2,3+n)))
+        plan=json.loads(json.dumps(compile_query(prefix,tracks,explain=True)))
+        assert plan["domains"] and plan["suffixes"]
+        for seed in (0,194290,0xffffffff):
+            for lo,hi in ((0,0),(37,499),(999,1001)):
+                direct=reverse(prefix,tracks,seed,lo,hi)
+                compiled=slide(plan,seed,lo,hi)
+                for field in ("current_AT","histories","distinct_ZY","distinct_Z"):
+                    assert compiled[field]==direct[field]
+                assert not compiled["certified"]
+        assert advance(advance(42,567),10**9)==advance(42,10**9+567)
+        both=[[dict(first,species=[1,56],dx=[.5,1.5])],[last]]
+        either=slide(compile_query(prefix,both),194290,37,499)
+        assert set(got["current_AT"])<=set(either["current_AT"])
+        assert all(c["path_mask"]==1 for c in either["cases"])
+        assert not slide(compile_query(prefix,[[first,last]]),194290)["current_AT"]
+        assert compile_query(prefix,tracks,budget=1)["status"]=="UNRESOLVED_LIMIT"
+        opt=slide(compile_query(prefix,[[last],[last]],optional=True),194290,0,40)
+        assert opt["histories"]==82 and opt["tiers"][0]["count"]==0
+        assert opt["best_matches"]==1
+        fragments=compile_query(prefix,[[first],[dict(frame=2,species=1,node=6)]],optional=True)
+        assert slide(fragments,194290,require=[0,1])["distinct_A"]>0
+        assert slide(fragments,194290,require=[0,1],separate=[(0,1)])["distinct_A"]==0
+        assert slide(fragments,194290,separate=[(0,1)])["best_matches"]==1
+        assert slide(fragments,194290,ignore=[0,1])["best_matches"]==0
+        assert slide(fragments,194290,ignore=[1],require=[0])["current_AT"]==reverse(prefix,[[first]],194290)["current_AT"]
+        assert sum(q["histories"] for q in opt["top_support"])<=82
+        assert chain(opt,opt)["status"]=="UNRESOLVED_CONTINUATION"
+        assert chain(opt,opt,reentry=True)["status"]=="UNRESOLVED_WINDOW"
+        later=slide(compile_query(prefix,[],optional=True),194290,0,64)
+        joined=chain(opt,later,reentry=True,dmin=2,dmax=4)
+        assert joined["status"]=="FINITE_DOMAIN"
+        zs={a+d for a in opt["current_AT"] for d in (2,3,4)}
+        expected_a={z+c["Y"] for c in later["cases"] for z in zs
+                    if int(c["Z_mask_hex"],16)>>z&1}
+        assert set(joined["current_AT"])==expected_a
         assert reverse(prefix,tracks,explain=True)==free
         # Ranking is optional for standalone environments without numpy.
         if "--rank" in sys.argv:

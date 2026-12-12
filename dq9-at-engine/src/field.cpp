@@ -85,7 +85,7 @@ struct Actor{int node,species,group,born;V p; V facing{}; int state=0,clock=0,de
  int identity()const{return initial_id?initial_id:born;}
  int origin_node()const{return birth_node<0?node:birth_node;}
 };
-struct Behaviour{int detect,weak,strong;int speed=2,mode=1;};
+struct Behaviour{int detect,weak,strong;int speed=2,mode=1;bool strong_party=false;};
 map<int,Behaviour> read_behaviour(const Bytes& b){map<int,Behaviour> r;for(size_t p=16;p+4<=b.size();){auto tag=u32(b,p);if(tag==0xffffffffu)break;int n=(tag>>16)&255;if((tag&65535)==0x65&&n>=7){auto w=u32(b,p+20);r[int(u32(b,p+8))]={int((w>>6)&7),int((w>>12)&7),int((w>>9)&7),int((w>>3)&7),int(w&7)};}p+=4+n*4;}return r;}
 struct Choice {vector<int> candidates; int best=-1;};
 // Geometry is a function of the protagonist path and ROM graph, not Z.
@@ -144,6 +144,32 @@ struct Random{uint32_t s=0;int y=0;bool symbolic=false;int f=0;ostream* log=null
  static int convert(int r,int n,bool scaled){return scaled?int(double(n)*((r-1)/32767.0)):r%n;}
  int draw(string site,int arg,bool scaled=false,const vector<int>& equivalent={}){if(tape){if(cursor==tape->size())throw Need{arg,y+1,scaled,site,equivalent};++y;return (*tape)[cursor++];}if(symbolic&&arg!=1)throw BranchRequest(site+" choices="+to_string(arg));s=s*0x41c64e6du+0x3039u;int r=symbolic?1:((s>>16)&32767);++y;if(log)*log<<f<<'\t'<<y<<'\t'<<site<<'\t'<<arg<<'\t'<<(symbolic?-1:r)<<'\n';return r;}int scale(string site,int n,const vector<int>& equivalent={}){return convert(draw(site,n,true,equivalent),n,true);}};
 uint32_t jump(uint32_t s,int a){if(a<0)throw runtime_error("negative AT index");uint32_t m=0x41c64e6du,b=0x3039u;for(;a;a>>=1){if(a&1)s=m*s+b;b=m*b+b;m=m*m;}return s;}
+// 02078998. The selected strength predicate belongs to a species hypothesis.
+// -1 is the one branch that requests rand()%2; never draw in the classifier.
+int reaction_class(const Behaviour& b){
+ if(b.strong_party){
+  switch(b.strong){case 0:return 12;case 1:return 6;case 2:return 7;case 3:return -1;}
+ }else{
+  switch(b.weak){case 0:return 5;case 1:return 4;case 2:return -1;}
+ }
+ return 99;
+}
+int resolve_reaction(const Behaviour& b,Random& rng){
+ int v=reaction_class(b);
+ return v==-1?6+rng.draw("reaction",2)%2:v;
+}
+// 02079040 -> 02028638 returns node ID (not index), strict Q12 minimum.
+// The initial ID really is zero, even if node[0] has a different ID.
+int return_node_id(const Map& m,V p){
+ if(m.nodes.empty())return 0;
+ auto q=raw_q12(p);
+ int id=0,best=rom_geometry::distance(q,raw_q12(m.nodes[0].p));
+ for(size_t i=1;i<m.nodes.size();++i){
+  int d=rom_geometry::distance(q,raw_q12(m.nodes[i].p));
+  if(d<best){id=m.nodes[i].id;best=d;}
+ }
+ return id;
+}
 // Local 02078e60 selection. Caller owns request timing and state-enter effects.
 struct MoveChoice{int node;bool blocked=false;};
 MoveChoice move_target(const Map& m,Actor& a,const vector<Actor>& actors,Random& rng){
@@ -178,8 +204,9 @@ struct Engine{int here=-1,timer=0,zone=0,tod=0;vector<Actor> actors;Random rng;i
      if(it==behaviour->end())action=-1;
      else{
       auto q=it->second;action=0;
-      if(x.state==1&&x.detect+dt>=2000&&q.detect>=1&&q.detect<=4&&l>0&&l<(q.detect%2?3.5:7.5)&&(q.detect>=3||dot(d,x.facing)/l>0xb50/4096.))action=1;
-      if(x.state==10&&x.clock+dt>225)action=q.weak==1?2:q.weak==0?3:4;
+      if(x.state==1&&!x.flag17b&&x.detect+dt>=2000&&q.detect>=1&&q.detect<=4&&l>0&&l<(q.detect%2?3.5:7.5)&&(q.detect>=3||dot(d,x.facing)/l>0xb50/4096.))action=1;
+      if(x.state==10&&x.clock+dt>225)action=100+reaction_class(q);
+      if(x.state==1&&action==0&&x.clock+dt>4000&&!snapshot_origin)action=20+q.mode;
       if(x.state==2)action=10+q.speed;
      }
      possible.insert(action);
@@ -204,6 +231,11 @@ struct Engine{int here=-1,timer=0,zone=0,tod=0;vector<Actor> actors;Random rng;i
   if(x.species>=0||!defer_species){auto it=behaviour->find(x.species);if(it==behaviour->end()){unsupported=true;return;}b=it->second;}
   x.clock+=dt;if(x.state!=0)x.detect+=dt;
   auto change=[&](int s){if(x.state!=s){x.previous=x.state;x.state=s;x.clock=0;}};
+  auto react=[&](){
+   int s=resolve_reaction(b,rng);
+   if(s!=4&&s!=5)unsupported=true;
+   change(s);
+  };
   if(m&&x.state==2){
    // Conditional ordinary movement branch, never a certificate for
    // unknown collision, animation, pause or ground rules.
@@ -228,7 +260,7 @@ struct Engine{int here=-1,timer=0,zone=0,tod=0;vector<Actor> actors;Random rng;i
   // Diagnostic subcase only: one leader, free floor, ordinary weak-party
   // response. No wall/near-radius, alternate targets or stat branches.
   auto face_player=[&](){return rom_geometry::atan_yaw(raw_q12(p-x.p));};
-  if(x.state==1&&x.detect>=2000&&b.detect>=1&&b.detect<=4&&l>0&&l<(b.detect%2?3.5:7.5)&&(b.detect>=3||dot(d,x.facing)/l>0xb50/4096.)){
+  if(x.state==1&&!x.flag17b&&x.detect>=2000&&b.detect>=1&&b.detect<=4&&l>0&&l<(b.detect%2?3.5:7.5)&&(b.detect>=3||dot(d,x.facing)/l>0xb50/4096.)){
    unsupported=true; x.walk_goal=face_player();x.flag17c=0;change(10);return;
   }
   if(x.state==10||x.state==4){
@@ -244,7 +276,7 @@ struct Engine{int here=-1,timer=0,zone=0,tod=0;vector<Actor> actors;Random rng;i
    x.facing=world_q12(rom_geometry::facing_q12(x.yaw_raw));
    if(!chase_step){
     if(x.clock>225){
-     change(b.weak==1?4:b.weak==0?5:99);
+     react();
      if(x.state==4){x.flag17d|=0x40;x.walk_goal=face_player();}
     }
     return;
@@ -256,15 +288,31 @@ struct Engine{int here=-1,timer=0,zone=0,tod=0;vector<Actor> actors;Random rng;i
    return;
   }
 #else
-  if(x.state==1&&x.detect>=2000&&b.detect>=1&&b.detect<=4&&l>0&&l<(b.detect%2?3.5:7.5)&&(b.detect>=3||dot(d,x.facing)/l>0xb50/4096.)){change(10);return;}
-  if(x.state==10&&x.clock>225){change(b.weak==1?4:b.weak==0?5:99);return;}
+  if(x.state==1&&!x.flag17b&&x.detect>=2000&&b.detect>=1&&b.detect<=4&&l>0&&l<(b.detect%2?3.5:7.5)&&(b.detect>=3||dot(d,x.facing)/l>0xb50/4096.)){change(10);return;}
+  if(x.state==10&&x.clock>225){react();return;}
   if(x.state==4&&l>0){if(l>7.5){change(1);x.detect=0;return;}d.y=0;double len=norm(d);if(len>0){x.facing=d*(1/len);x.p=x.p+x.facing*(0x1c2/4096.*2);}return;}
 #endif
   // The verified ordinary waiting request is shared with the symbolic engine.
   // State-enter/movement collision and other dispatch cases remain incomplete.
-  if(m&&x.state==1&&x.clock>4000&&!x.flag17c&&!x.flag17b&&x.mode==1){
-   if(x.previous==4||x.previous==5||x.previous==6){unsupported=true;return;}
-   auto c=move_target(*m,x,actors,rng);x.node=c.node;x.target=m->nodes[c.node].id;
+  if(m&&x.state==1&&x.clock>4000&&!x.flag17c&&!x.flag17b){
+   int mode=snapshot_origin?x.mode:b.mode;
+   if(mode==2){
+    int old=x.target;bool first=!(x.flag17d&0x40);
+    x.flag17d|=0x40;
+    auto c=move_target(*m,x,actors,rng);x.node=c.node;x.target=m->nodes[c.node].id;
+    if(first||old!=x.target)change(3);
+    unsupported=true;return;
+   }
+   if(mode!=1&&mode!=3&&mode!=4&&mode!=5){unsupported=true;return;}
+   MoveChoice c{x.node};
+   if(x.previous==4||x.previous==5||x.previous==6){
+    x.target=return_node_id(*m,x.p);
+    auto it=find_if(m->nodes.begin(),m->nodes.end(),[&](const Node& n){return n.id==x.target;});
+    if(it==m->nodes.end()){unsupported=true;return;}
+    x.node=c.node=int(it-m->nodes.begin());
+   }else{
+    c=move_target(*m,x,actors,rng);x.node=c.node;x.target=m->nodes[c.node].id;
+   }
    // 02076df4: the first request can enter state 2 even when
    // targetNodeId is unchanged. 02076fdc rejects only distance < 1.
    // A rejected enter keeps state/time; the first-request flag remains set.

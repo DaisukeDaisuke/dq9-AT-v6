@@ -86,6 +86,11 @@ struct PoseGraph {
  }
 };
 int main(int argc,char** argv){try{
+ string strong;
+ if(argc==7&&string(argv[5])=="--strong-for"){
+  strong=argv[6];argc=5;
+  if(strong.empty()||strong.back()==',')throw runtime_error("empty species ID");
+ }
  bool snapshot=false;
 #ifdef DQ9_POSE_SNAPSHOT_AUDIT
  snapshot=argc==6;
@@ -93,8 +98,27 @@ int main(int argc,char** argv){try{
  if(argc!=5&&argc!=12&&!snapshot)throw runtime_error("pose_region ROMDIR manifest.tsv OUT budget OR pose_region ROMDIR box OUT budget xlo xhi zlo zhi yawlo yawhi timer");
  string dir=argv[1],mode=argv[2],out=argv[3];size_t budget=stoull(argv[4]);
  if(!budget)throw runtime_error("zero state budget");
- map<int,Map> maps;maps[20001]=read_graph(dir+"/F01P00.bin");read_groups(read(dir+"/encfld.bin"),maps);
- Engine initial;initial.chase=true;initial.tod=1;initial.defer_species=true;initial.behaviour=make_shared<const map<int,Behaviour>>(read_behaviour(read(dir+"/fld_mons_data.bin")));
+ int zone=20001;
+ if(!snapshot && mode!="box"){
+  ifstream manifest(mode);string first;
+  if(!(manifest>>quoted(first)))throw runtime_error("missing path");
+  auto rows=load_trace(first);
+  if(rows.empty())throw runtime_error("empty first path");
+  zone=rows.front().zone;
+  if(zone!=20001 && zone!=20002)throw runtime_error("unsupported field");
+ }
+ map<int,Map> maps;
+ maps[zone]=read_graph(dir+(zone==20001?"/F01P00.bin":"/F02P00.bin"));
+ read_groups(read(dir+"/encfld.bin"),maps);
+ auto behaviours=read_behaviour(read(dir+"/fld_mons_data.bin"));
+ istringstream list(strong);string token;
+ while(getline(list,token,',')){
+  if(token.empty()||token.find_first_not_of("0123456789")!=string::npos)
+   throw runtime_error("invalid species ID");
+  behaviours.at(stoi(token)).strong_party=true;
+ }
+ Engine initial;initial.chase=true;initial.tod=1;initial.defer_species=true;
+ initial.behaviour=make_shared<const map<int,Behaviour>>(move(behaviours));
  vector<PosePath> paths;
  bool local=mode=="box";
  if(local){
@@ -113,14 +137,16 @@ int main(int argc,char** argv){try{
   if(snapshot){initial=read_snapshot(argv[5],maps,20001,initial.behaviour);initial.defer_species=true;}
 #endif
   ifstream in(mode);if(!in)throw runtime_error("manifest");string path;int active,phase,tod;
-  while(in>>quoted(path)>>active>>phase>>tod){
+  while(in>>ws && !in.eof()){
+   if(!(in>>quoted(path)>>active>>phase>>tod))throw runtime_error("malformed manifest");
    auto rows=load_trace(path);if(rows.empty()||active<1||phase<0||phase>1)throw runtime_error("invalid path");
    if(!paths.empty()&&rows.size()!=paths[0].rows.size())throw runtime_error("different epoch lengths");
-   for(size_t i=0;i<rows.size();i++)if(rows[i].f!=int(i)+1||rows[i].zone!=20001||(!snapshot&&(rows[i].spawn_ms>=0||rows[i].move_ms>=0||rows[i].recorded_node>=0||!rows[i].party.empty())))throw runtime_error("external F01 path only");
+   for(size_t i=0;i<rows.size();i++)if(rows[i].f!=int(i)+1||rows[i].zone!=zone||(!snapshot&&(rows[i].spawn_ms>=0||rows[i].move_ms>=0||rows[i].recorded_node>=0||!rows[i].party.empty())))throw runtime_error("single external field only");
    paths.push_back({move(rows),active,phase,tod});
   }
+  if(in.bad())throw runtime_error("manifest read failed");
  }
- PoseGraph graph;graph.build(paths,maps,initial,budget,local);graph.save(out,paths,maps.at(20001));
+ PoseGraph graph;graph.build(paths,maps,initial,budget,local);graph.save(out,paths,maps.at(zone));
  if(snapshot){ofstream audit(out+".diagnostic.txt");audit<<"Validation-only snapshot root and recorded exogenous path; not a production graph.\n";}
  cout<<"complete="<<graph.g.complete<<" paths="<<paths.size()<<" frames="<<graph.g.max_frame<<" vertices="<<graph.g.vertices.size()<<" edges="<<graph.g.arcs.size()<<" peak="<<graph.peak<<" compiled_updates="<<graph.g.expanded<<'\n';
  return graph.g.complete?0:3;
