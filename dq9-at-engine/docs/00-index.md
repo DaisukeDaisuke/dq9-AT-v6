@@ -47,3 +47,4 @@ ROM入口・ミニマップ観測・移動Q12・描画同期 → P(t),L。Pと�
 - [21-node-y-view.md](21-node-y-view.md): seedなしnode履歴の保存・観測からの逆支持・ATスライド検算。12入口仮説の真Y脱落を明示。
 - [22-position-domains.md](22-position-domains.md): 既知ROMのQ12生成妨害数学、位置区間node DAG、初回移動と通常3Fラグの対照試験。
 - [23-pose-region.md](23-pose-region.md): 画像由来の有限姿勢領域と共同履歴の検算。
+- [25-reverse-pose.md](25-reverse-pose.md) 入口への逆探索、同時観測とv9の画素一致対照。

@@ -36,5 +36,19 @@ int main(){
  auto moved=walking_step({-177201,824,-1714},yaw,6178,2,0xe6);
  assert(yaw==16989);
  assert((moved==Q{-177263,824,-1754}));
+#ifdef DQ9_EXPERIMENTAL_FREE_CHASE
+ // 99497F, initial distance rounds to 31362. The first step puts the
+ // actor back inside the 30720 leash before the state-4 test runs.
+ Engine e;
+ e.chase=true;
+ e.behaviour=make_shared<const map<int,Behaviour>>(map<int,Behaviour>{{56,{4,1,1,1,1}}});
+ Actor chaser{6,56,12,1,world_q12({-77045,824,17087})};
+ chaser.state=4;chaser.yaw_raw=6355;chaser.walk_goal=6242;
+ auto player=world_q12({-45724,819,18692});
+ assert(distance(raw_q12(chaser.p),raw_q12(player))>0x7800);
+ e.move_one(chaser,player,33);
+ assert((raw_q12(chaser.p)==Q{-76146,824,17130}));
+ assert(chaser.state==4 && chaser.yaw_raw==6242 && e.unsupported);
+#endif
  cout<<"LCG jump, scaled selection, geometric threshold: PASS\n";
 }

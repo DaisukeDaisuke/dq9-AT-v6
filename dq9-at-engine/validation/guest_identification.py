@@ -87,7 +87,9 @@ def replay(args, dst, z=None):
                 enemies = []
                 for m in a["monsters"]:
                     b = mem(m["ptr"],0x180)
-                    enemies.append(dict(slot=m["slot"],instance=m["instance"],
+                    enemies.append(dict(wall=(b[0xe0]>>6)&1,goal=unpack(b,"h",0xae),
+                        turn=unpack(b,"h",0xb0),speed=unpack(b,"h",0xb2),
+                        slot=m["slot"],instance=m["instance"],
                         species=m["species"],group=m["spawnTable"],
                         zone=unpack(b,"H",6),node=unpack(b,"H",0xb8),
                         target=unpack(b,"H",0x164),xyz=list(struct.unpack_from("<3i",b,0x44)),

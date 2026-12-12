@@ -224,9 +224,42 @@ struct Engine{int here=-1,timer=0,zone=0,tod=0;vector<Actor> actors;Random rng;i
    return;
   }
   if(x.state==0&&x.clock>1000){change(1);return;}
+#ifdef DQ9_EXPERIMENTAL_FREE_CHASE
+  // Diagnostic subcase only: one leader, free floor, ordinary weak-party
+  // response. No wall/near-radius, alternate targets or stat branches.
+  auto face_player=[&](){return rom_geometry::atan_yaw(raw_q12(p-x.p));};
+  if(x.state==1&&x.detect>=2000&&b.detect>=1&&b.detect<=4&&l>0&&l<(b.detect%2?3.5:7.5)&&(b.detect>=3||dot(d,x.facing)/l>0xb50/4096.)){
+   unsupported=true; x.walk_goal=face_player();x.flag17c=0;change(10);return;
+  }
+  if(x.state==10||x.state==4){
+   unsupported=true;
+   int ticks=dt==33?2:dt==50?3:dt==16||dt==17?1:0;
+   if(!ticks)return;
+   if(x.yaw_raw<0)x.yaw_raw=rom_geometry::atan_yaw(raw_q12(x.facing));
+   if(x.walk_goal<0)x.walk_goal=face_player();
+   // 02076b58 -> 020332ac runs turn and displacement BEFORE dispatch.
+   bool chase_step=x.state==4;
+   x.p=world_q12(rom_geometry::walking_step(raw_q12(x.p),x.yaw_raw,x.walk_goal,
+                      ticks,chase_step?0x1c2:0,chase_step?0x97:0x328));
+   x.facing=world_q12(rom_geometry::facing_q12(x.yaw_raw));
+   if(!chase_step){
+    if(x.clock>225){
+     change(b.weak==1?4:b.weak==0?5:99);
+     if(x.state==4){x.flag17d|=0x40;x.walk_goal=face_player();}
+    }
+    return;
+   }
+   x.walk_goal=face_player();
+   if(rom_geometry::distance(raw_q12(x.p),raw_q12(p))>0x7800){
+    change(1);x.detect=0;x.flag17b=1;x.walk_goal=-1;
+   }
+   return;
+  }
+#else
   if(x.state==1&&x.detect>=2000&&b.detect>=1&&b.detect<=4&&l>0&&l<(b.detect%2?3.5:7.5)&&(b.detect>=3||dot(d,x.facing)/l>0xb50/4096.)){change(10);return;}
   if(x.state==10&&x.clock>225){change(b.weak==1?4:b.weak==0?5:99);return;}
   if(x.state==4&&l>0){if(l>7.5){change(1);x.detect=0;return;}d.y=0;double len=norm(d);if(len>0){x.facing=d*(1/len);x.p=x.p+x.facing*(0x1c2/4096.*2);}return;}
+#endif
   // The verified ordinary waiting request is shared with the symbolic engine.
   // State-enter/movement collision and other dispatch cases remain incomplete.
   if(m&&x.state==1&&x.clock>4000&&!x.flag17c&&!x.flag17b&&x.mode==1){

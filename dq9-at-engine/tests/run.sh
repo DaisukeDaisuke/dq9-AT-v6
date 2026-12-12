@@ -5,6 +5,8 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 g++ -std=c++20 -O2 tests/core.cpp -o "$tmp/core"
 "$tmp/core"
+g++ -std=c++20 -O2 -DDQ9_EXPERIMENTAL_FREE_CHASE tests/core.cpp -o "$tmp/free_chase"
+"$tmp/free_chase"
 g++ -std=c++20 -O2 tests/history.cpp -o "$tmp/history"
 "$tmp/history"
 g++ -std=c++20 -O2 tests/micro_slide.cpp -o "$tmp/micro_slide_test"
@@ -18,6 +20,7 @@ python tests/position_y_dag.py
 python tests/node_y_view.py
 python tests/player_domains.py
 python tests/pose_region_view.py
+python tests/reverse_query.py --rank
 python tests/boundary.py
 python tests/feedback.py
 python tests/no_feedback.py

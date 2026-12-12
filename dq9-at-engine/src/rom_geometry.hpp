@@ -93,9 +93,9 @@ inline Q facing_q12(int yaw){
 }
 // 02033710 turn, 0203348c old speed and angular limit. Conditional
 // free-horizontal branch; ground, walls and pause flags are not solved.
-inline Q walking_step(Q p,int& yaw,int goal,int ticks,int speed){
+inline Q walking_step(Q p,int& yaw,int goal,int ticks,int speed,int turn=0x328){
  int d=angle_diff(yaw,goal);
- yaw=angle_wrap(yaw+std::clamp(d,-0x328*ticks,0x328*ticks));
+ yaw=angle_wrap(yaw+std::clamp(d,-turn*ticks,turn*ticks));
  I limit=mul(speed,4096-div(std::abs(angle_diff(yaw,goal)),0x3244));
  return add(p,scale(facing_q12(yaw),std::min<I>(speed,limit)*ticks));
 }

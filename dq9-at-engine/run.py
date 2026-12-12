@@ -68,6 +68,12 @@ def summarize(out,meta):
     (out/'history_summary.json').write_text(json.dumps(dict(certified=False,meaning='per detector group, alternative species; no independent identity or certainty claimed; not a hard filter',groups={g:{k:len(v) for k,v in d.items()} for g,d in groups.items()}),indent=2),encoding='utf-8')
 
 def main():
+    if len(sys.argv)>1 and sys.argv[1]=="reverse-pose":
+        from reverse_pose import main as reverse_main
+        return reverse_main(sys.argv[2:])
+    if len(sys.argv)>1 and sys.argv[1]=="rank-pose":
+        from rank_pose import main as rank_main
+        return rank_main(sys.argv[2:])
     if len(sys.argv)>1 and sys.argv[1] in ("build-pose","observe-pose"):
         from pose_pipeline import main as pose_main
         return pose_main(sys.argv[1:])

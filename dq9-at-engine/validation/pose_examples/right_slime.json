@@ -1,0 +1,48 @@
+[
+  [
+    {
+      "frame": 570,
+      "species": 56,
+      "side": 1
+    },
+    {
+      "frame": 600,
+      "species": 56,
+      "side": 1
+    },
+    {
+      "frame": 630,
+      "species": 56,
+      "side": -1
+    },
+    {
+      "frame": 660,
+      "species": 56,
+      "side": -1
+    }
+  ],
+  [
+    {
+      "frame": 720,
+      "species": 56,
+      "side": 1
+    },
+    {
+      "frame": 732,
+      "species": 56,
+      "side": 1
+    },
+    {
+      "frame": 820,
+      "species": 56,
+      "side": -1
+    }
+  ],
+  [
+    {
+      "frame": 820,
+      "species": 1,
+      "side": 1
+    }
+  ]
+]
