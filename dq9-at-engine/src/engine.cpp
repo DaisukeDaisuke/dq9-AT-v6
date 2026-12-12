@@ -34,10 +34,11 @@ int main(int argc,char** argv){try{
    if(rows.front().f!=1||!maps.count(rows.front().zone))throw runtime_error("invalid entry epoch");
    for(size_t i=1;i<rows.size();i++)if(rows[i].f!=rows[i-1].f+1||rows[i].zone!=rows.front().zone)throw runtime_error("non-contiguous or multi-map epoch");
    if(!tracks.frames.empty()&&tracks.frames.rbegin()->first>rows.back().f)throw runtime_error("track outside capture");paths++;
+   const auto geometry=path_geometry(rows,maps,active,phase);
    uint32_t state=start;
    for(int z=lo;z<=hi;z++,state=state*0x41c64e6du+0x3039u){
      Engine e;e.rng.s=state;e.chase=true;e.tod=tod;e.behaviour=behaviour;Row last=rows.front();bool first=true,unsupported=false,entry_consumed=false;double score=0;int matches=0,count=0,first_unsupported=0;vector<pair<int,double>> frame_scores;PastHistory history;
-     for(auto& a:rows){if(a.f>=active&&!entry_consumed){e.rng.s=jump(e.rng.s,entry_draws);e.rng.y+=entry_draws;entry_consumed=true;}advance(e,a,last,first,maps,init,active,phase);unsupported|=e.unsupported;
+     for(size_t i=0;i<rows.size();++i){auto& a=rows[i];if(a.f>=active&&!entry_consumed){e.rng.s=jump(e.rng.s,entry_draws);e.rng.y+=entry_draws;entry_consumed=true;}advance(e,a,last,first,maps,init,active,phase,geometry[i]?&*geometry[i]:nullptr);unsupported|=e.unsupported;
        if(unsupported&&!first_unsupported)first_unsupported=a.f;
        history.observe(tracks,e,a,unsupported);
        auto it=evidence.find(a.f);auto joint_score=conditional_score(tracks,e,a);if(joint_score||it!=evidence.end()){double best=joint_score.value_or(0);if(!joint_score)for(auto& o:it->second)if(any_of(e.actors.begin(),e.actors.end(),[&](const Actor& x){return supports(o,x,a);}))best=max(best,o.weight);score+=best;matches+=best>0;count++;frame_scores.emplace_back(a.f,best);}

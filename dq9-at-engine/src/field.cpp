@@ -65,14 +65,31 @@ struct Actor{int node,species,group,born;V p; V facing{}; int state=0,clock=0,de
 struct Behaviour{int detect,weak,strong;};
 map<int,Behaviour> read_behaviour(const Bytes& b){map<int,Behaviour> r;for(size_t p=16;p+4<=b.size();){auto tag=u32(b,p);if(tag==0xffffffffu)break;int n=(tag>>16)&255;if((tag&65535)==0x65&&n>=7){auto w=u32(b,p+20);r[int(u32(b,p+8))]={int((w>>6)&7),int((w>>12)&7),int((w>>9)&7)};}p+=4+n*4;}return r;}
 struct Choice {vector<int> candidates; int best=-1;};
-Choice select_node(const Map& m,int here,V p,int yaw,const vector<Actor>& actors){
- Choice c; auto occupied=[&](int n){return any_of(actors.begin(),actors.end(),[&](auto& a){return a.node==n;});};
- if(here<0||here>=(int)m.nodes.size()||m.nodes[here].adj.empty())return c;
- for(int i:m.nodes[here].adj)if(!occupied(i))c.candidates.push_back(i);
- if(dist(m.nodes[here].p,p)>5&&!occupied(here)&&find(c.candidates.begin(),c.candidates.end(),here)==c.candidates.end())c.candidates.push_back(here);
- double s=sin(yaw/4096.),co=cos(yaw/4096.),best=0;
- for(int i:c.candidates){V d=m.nodes[i].p-p;double len=norm(d);if(len<=0)continue;double v=(d.x*s+d.z*co)/len;if(v>best){best=v;c.best=i;}}
+// Geometry is a function of the protagonist path and ROM graph, not Z.
+// Keep the ROM-order candidates and their directional scores. Occupancy
+// is a separate, history-dependent guard, not a guessed empty-node mask.
+// The numeric predicates remain the existing double-precision approximation.
+struct SpawnGeometry {vector<pair<int,double>> candidates;};
+SpawnGeometry spawn_geometry(const Map& m,int here,V p,int yaw){
+ SpawnGeometry g;
+ if(here<0||here>=(int)m.nodes.size()||m.nodes[here].adj.empty())return g;
+ vector<int> nodes=m.nodes[here].adj;
+ if(dist(m.nodes[here].p,p)>5&&find(nodes.begin(),nodes.end(),here)==nodes.end())nodes.push_back(here);
+ double s=sin(yaw/4096.),co=cos(yaw/4096.);
+ for(int i:nodes){V d=m.nodes[i].p-p;double len=norm(d);g.candidates.push_back({i,len>0?(d.x*s+d.z*co)/len:0});}
+ return g;
+}
+Choice select_node(const SpawnGeometry& g,const vector<Actor>& actors){
+ Choice c;double best=0;
+ for(auto [i,v]:g.candidates){
+  if(any_of(actors.begin(),actors.end(),[&](const Actor& a){return a.node==i;}))continue;
+  c.candidates.push_back(i);
+  if(v>best){best=v;c.best=i;}
+ }
  return c;
+}
+Choice select_node(const Map& m,int here,V p,int yaw,const vector<Actor>& actors){
+ return select_node(spawn_geometry(m,here,p,yaw),actors);
 }
 // func_020733d8:423-444 and func_02031468, double precision approximation.
 // Ground height is not reconstructed: node/segment y for geometry, player y
@@ -129,10 +146,10 @@ struct Engine{int here=-1,timer=0,zone=0,tod=0;vector<Actor> actors;Random rng;i
    if(!near&&!(x.flag17d&14)&&x.state!=8&&x.state!=9)actors.erase(actors.begin()+i);else ++i;
   }
  }
- void spawn(const Map& m,const Row& a,int f,int dt){timer+=dt;if(timer<1000||actors.size()>=12||m.groups.empty())return;
+ void spawn(const Map& m,const Row& a,int f,int dt,const SpawnGeometry* geometry=nullptr){timer+=dt;if(timer<1000||actors.size()>=12||m.groups.empty())return;
   int crowd=0;for(auto& x:actors)if(box(x.p,a.p,15,1.5,.5,15))crowd++;if(crowd>=3)return;
   // Single-player offline: next outer iteration has no unused leader (151-287).
-  auto c=select_node(m,here,a.p,a.yaw,actors);int to=c.best;if(to<0){if(c.candidates.empty())return;fallbacks++;to=c.candidates[rng.draw("node_fallback",c.candidates.size())%c.candidates.size()];}
+  auto c=geometry?select_node(*geometry,actors):select_node(m,here,a.p,a.yaw,actors);int to=c.best;if(to<0){if(c.candidates.empty())return;fallbacks++;to=c.candidates[rng.draw("node_fallback",c.candidates.size())%c.candidates.size()];}
   V pos;bool valid=spawn_pos(m,here,to,a.p,pos);if(attempts){*attempts<<f<<'\t'<<here<<'\t'<<to<<'\t'<<(c.best<0?"random":"direction")<<'\t';for(int n:c.candidates)*attempts<<n<<',';*attempts<<'\t'<<pos.x<<'\t'<<pos.y<<'\t'<<pos.z<<'\t';}
   auto reason=[&](string s){if(attempts)*attempts<<s<<'\n';};
   if(!valid){reason("distance");return;}

@@ -17,5 +17,5 @@ python tests/persistent_view.py "$tmp/persistent"
 python tests/boundary.py
 python tests/feedback.py
 python tests/no_feedback.py
-for x in field frontier inverse rules engine micro_slide persistent_slide; do g++ -std=c++20 -O2 "src/$x.cpp" -o "$tmp/$x"; done
+for x in field frontier inverse rules engine micro_slide persistent_slide geometry_y; do g++ -std=c++20 -O2 "src/$x.cpp" -o "$tmp/$x"; done
 if [[ $# -gt 0 ]]; then python tests/integration.py "$1"; fi

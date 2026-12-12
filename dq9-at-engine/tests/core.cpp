@@ -10,5 +10,15 @@ int main(){
  // Geometry branch at threshold: same nodes, tiny player change.
  Map m; m.nodes={{0,1,0,{0,0,0},{1}},{1,1,0,{20,0,0},{0}}};V a,b;
  assert(spawn_pos(m,0,1,{5,0,9.9},a));assert(!spawn_pos(m,0,1,{5,0,10.1},b));
+ // Geometry is external to RNG and occupancy; occupied nodes are removed
+ // only when evaluating a history. Equal geometry is not equal state.
+ Map g;g.nodes={{0,0,0,{0,0,0},{2,1}},{1,0,0,{10,0,0},{0}},{2,0,0,{10,0,0},{0}}};
+ auto geom=spawn_geometry(g,0,{0,0,0},6434);
+ auto empty=select_node(geom,{});
+ assert((empty.candidates==vector<int>{2,1})&&empty.best==2);
+ Actor blocker{};blocker.node=2;
+ auto occupied=select_node(geom,{blocker});
+ assert((occupied.candidates==vector<int>{1})&&occupied.best==1);
+ assert(select_node(g,0,{0,0,0},6434,{blocker}).best==occupied.best);
  cout<<"LCG jump, scaled selection, geometric threshold: PASS\n";
 }

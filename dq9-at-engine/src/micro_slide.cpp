@@ -103,6 +103,7 @@ struct Index{
  }
  void build(Engine initial){
   domains=inverse_births(rows,maps.at(rows.front().zone),obs,initial,active,phase);
+  const auto geometry=initial.snapshot_origin?vector<optional<SpawnGeometry>>(rows.size()):path_geometry(rows,maps,active,phase);
   layers.push_back({HistoryNode{move(initial),{}}});
   for(size_t i=0;i<rows.size();i++){
    vector<HistoryNode> next;unordered_map<string,int> ids;
@@ -113,7 +114,7 @@ struct Index{
      if(++requests>budget*32)throw Limit("symbolic request budget");
      Engine e=base;e.rng.tape=&tape;e.rng.cursor=0;
      try{
-      advance(e,a,last,i==0,maps,0,active,phase);e.rng.tape=nullptr;e.rng.cursor=0;
+      advance(e,a,last,i==0,maps,0,active,phase,geometry[i]?&*geometry[i]:nullptr);e.rng.tape=nullptr;e.rng.cursor=0;
       // Necessary local observation test, independent of seed/Z. Full track
       // identity and distinctness are checked in the reverse traversal.
       if(!retain_graph&&!locally_possible(e,a))return;

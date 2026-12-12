@@ -7,6 +7,7 @@
 #include <unordered_map>
 #include <numeric>
 #include <climits>
+#include <optional>
 using Clock=chrono::steady_clock;
 struct Batch {Engine e;vector<int> z;};
 struct Stats {uint64_t steps=0,requests=0,splits=0,merges=0,children=0,shared=0;int first_frame=-1,first_y=-1,first_children=0;string first_site;};
@@ -14,18 +15,33 @@ template<class T>void put(string& k,T x){k.append(reinterpret_cast<const char*>(
 void putv(string& k,V p){put(k,p.x);put(k,p.y);put(k,p.z);}
 string key(const Engine& e,bool with_y=true){string k;put(k,e.here);put(k,e.timer);put(k,e.zone);put(k,e.tod);put(k,e.unsupported);put(k,e.snapshot_origin);if(with_y)put(k,e.rng.y);put(k,e.actors.size());for(auto& a:e.actors){put(k,a.node);put(k,a.species);put(k,a.group);put(k,a.born);putv(k,a.p);putv(k,a.facing);put(k,a.state);put(k,a.clock);put(k,a.detect);put(k,a.birth_node);put(k,a.slot);put(k,a.initial_id);put(k,a.previous);put(k,a.mode);put(k,a.flag17d);put(k,a.flag17b);put(k,a.flag17c);put(k,a.target);}return k;}
 string occ(const Engine& e){vector<int> v;for(auto& a:e.actors)v.push_back(a.node);sort(v.begin(),v.end());string s;for(int a:v)put(s,a);return s;}
-void advance(Engine& e,const Row& a,const Row& last,bool first,const map<int,Map>& maps,int init,int active,int phase){
+// Compile the deterministic player-only part once per whole path hypothesis.
+// Match advance's initial nearest node and subsequent player-node updates.
+// Snapshot schedules are independent diagnostics and do not use this cache.
+vector<optional<SpawnGeometry>> path_geometry(const vector<Row>& rows,const map<int,Map>& maps,int active,int phase){
+ vector<optional<SpawnGeometry>> out(rows.size());int here=-1;
+ for(size_t i=0;i<rows.size();++i){
+  const auto& a=rows[i];const auto& last=rows[i?i-1:0];
+  auto m=maps.find(a.zone);
+  if(i==0||a.zone!=last.zone)here=m==maps.end()?-1:nearest(m->second,a.p);
+  if(m==maps.end()||a.f<active||a.f%2!=phase)continue;
+  if(i&&a.zone==last.zone)out[i]=spawn_geometry(m->second,here,last.p,last.yaw);
+  here=player_node(m->second,a.p);
+ }
+ return out;
+}
+void advance(Engine& e,const Row& a,const Row& last,bool first,const map<int,Map>& maps,int init,int active,int phase,const SpawnGeometry* geometry=nullptr){
  if(e.snapshot_origin){
   if(first){if(a.zone!=e.zone||e.rng.y)throw runtime_error("snapshot origin mismatch");return;}
   if(a.zone!=e.zone||a.spawn_ms<0||a.move_ms<0||!maps.count(a.zone))throw runtime_error("snapshot schedule or zone missing");
   const auto& m=maps.at(a.zone);e.rng.f=a.f;
   if(a.move_ms)e.update_slots(m,a,a.move_ms);
-  if(a.spawn_ms){e.spawn(m,last,a.f,a.spawn_ms);e.here=a.recorded_node>=0?a.recorded_node:player_node(m,a.p);}
+  if(a.spawn_ms){e.spawn(m,last,a.f,a.spawn_ms,geometry);e.here=a.recorded_node>=0?a.recorded_node:player_node(m,a.p);}
   for(auto& x:e.actors)if(x.born<=0||a.f-x.born>=120)e.unsupported=true;
   return;
  }
  if(first||a.zone!=last.zone){e.zone=a.zone;e.actors.clear();e.timer=first?init:0;e.here=maps.count(a.zone)?nearest(maps.at(a.zone),a.p):-1;}
- if(maps.count(a.zone)&&a.f>=active&&a.f%2==phase){auto& m=maps.at(a.zone);if(!first&&last.zone==a.zone){e.rng.f=a.f-1;e.spawn(m,last,a.f,33);}e.here=player_node(m,a.p);}
+ if(maps.count(a.zone)&&a.f>=active&&a.f%2==phase){auto& m=maps.at(a.zone);if(!first&&last.zone==a.zone){e.rng.f=a.f-1;e.spawn(m,last,a.f,33,geometry);}e.here=player_node(m,a.p);}
  if(maps.count(a.zone)&&a.f>=active&&a.f%2!=phase){e.rng.f=a.f;e.update_slots(maps.at(a.zone),a,33);}
  for(auto& x:e.actors)if(a.f-x.born>=120)e.unsupported=true;
 }
