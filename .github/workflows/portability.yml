@@ -1,0 +1,25 @@
+name: Cross-platform source and payload integrity
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portability:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Test path and byte checks
+        run: python -m unittest discover -s tools -p test_check_portability.py -v
+      - name: Check actual Git paths and manifests
+        run: python tools/check_portability.py
+      - name: Rebuild all nine original ONNX models and verify embedded SHA256
+        run: python dq9_rta_pixel_handover/original/generate_onnx.py --out generated-ci
