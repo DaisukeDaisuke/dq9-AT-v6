@@ -30,3 +30,12 @@ jobs:
       - name: Compile position-derived node DAG (Linux)
         if: runner.os == 'Linux'
         run: g++ -std=c++20 -O2 dq9-at-engine/src/position_y_dag.cpp -o /tmp/position_y_dag
+      - name: Test ROM node domains and image cadence
+        run: python dq9-at-engine/tests/player_domains.py
+      - name: Test Q12 field and first move (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          g++ -std=c++20 -O2 dq9-at-engine/tests/core.cpp -o /tmp/dq9-core
+          /tmp/dq9-core
+          g++ -std=c++20 -O2 dq9-at-engine/tests/snapshot.cpp -o /tmp/dq9-snapshot
+          /tmp/dq9-snapshot

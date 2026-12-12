@@ -30,5 +30,21 @@ int main(){
  b.node=1;b.slot=0;b.p={100,0,0};
  slots_engine.actors={a,b};slots_engine.update_slots(m,p,33);
  assert(slots_engine.actors.size()==1&&slots_engine.actors[0].slot==1&&slots_engine.actors[0].node==1&&slots_engine.rng.y==1);
+ // 02076df4/02076fdc: first move toward the unchanged target ID is
+ // not an RNG request. The next update must not repeat state-1 selection.
+ Engine enter;enter.chase=true;enter.behaviour=slots_engine.behaviour;
+ Actor far{0,1,1,1,{2,0,0}};far.state=1;far.clock=4001;far.target=0;far.slot=0;
+ enter.actors={far};
+ enter.update_slots(m,p,33);
+ assert(enter.actors[0].state==2&&enter.actors[0].clock==0&&enter.rng.y==0);
+ enter.update_slots(m,p,33);
+ assert(enter.rng.y==0);
+ // A failed enter (<1 world unit) leaves the waiting state and clock,
+ // but the first-request flag is set, so a later choice can consume.
+ Engine near=enter;far.p={.5,0,0};near.actors={far};
+ near.update_slots(m,p,33);
+ assert(near.actors[0].state==1&&near.actors[0].clock>4000&&near.rng.y==0);
+ near.update_slots(m,p,33);
+ assert(near.rng.y==1);
  cout<<"snapshot, fixed draw, joint association and conditional score OK\n";
 }

@@ -24,7 +24,7 @@ vector<optional<SpawnGeometry>> path_geometry(const vector<Row>& rows,const map<
   const auto& a=rows[i];const auto& last=rows[i?i-1:0];
   auto m=maps.find(a.zone);
   if(i==0||a.zone!=last.zone)here=m==maps.end()?-1:nearest(m->second,a.p);
-  if(m==maps.end()||a.f<active||a.f%2!=phase)continue;
+  if(m==maps.end()||!field_spawn_ms(a,active,phase))continue;
   if(i&&a.zone==last.zone)out[i]=spawn_geometry(m->second,here,last.p,last.yaw);
   here=player_node(m->second,a.p);
  }
@@ -41,8 +41,9 @@ void advance(Engine& e,const Row& a,const Row& last,bool first,const map<int,Map
   return;
  }
  if(first||a.zone!=last.zone){e.zone=a.zone;e.actors.clear();e.timer=first?init:0;e.here=maps.count(a.zone)?nearest(maps.at(a.zone),a.p):-1;}
- if(maps.count(a.zone)&&a.f>=active&&a.f%2==phase){auto& m=maps.at(a.zone);if(!first&&last.zone==a.zone){e.rng.f=a.f-1;e.spawn(m,last,a.f,33,geometry);}e.here=player_node(m,a.p);}
- if(maps.count(a.zone)&&a.f>=active&&a.f%2!=phase){e.rng.f=a.f;e.update_slots(maps.at(a.zone),a,33);}
+ int sm=field_spawn_ms(a,active,phase),mm=field_move_ms(a,active,phase);
+ if(maps.count(a.zone)&&sm){auto& m=maps.at(a.zone);if(!first&&last.zone==a.zone){e.rng.f=a.f-1;e.spawn(m,last,a.f,sm,geometry);}e.here=player_node(m,a.p);}
+ if(maps.count(a.zone)&&mm){e.rng.f=a.f;e.update_slots(maps.at(a.zone),a,mm);}
  for(auto& x:e.actors)if(a.f-x.born>=120)e.unsupported=true;
 }
 struct Run {const vector<uint32_t>& rngs;const map<int,Map>& maps;const Row& a;const Row& last;bool first;int init,active,phase;Stats& st;vector<Batch>& out;vector<int>& offsets;bool field_only;

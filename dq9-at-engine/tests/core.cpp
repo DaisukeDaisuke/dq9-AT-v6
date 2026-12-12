@@ -20,5 +20,17 @@ int main(){
  auto occupied=select_node(geom,{blocker});
  assert((occupied.candidates==vector<int>{1})&&occupied.best==1);
  assert(select_node(g,0,{0,0,0},6434,{blocker}).best==occupied.best);
+ using namespace rom_geometry;
+ assert(party_blocks({0,0,0},{0x37ff,0,0}));
+ assert(!party_blocks({0,0,0},{0x3800,0,0}));
+ assert(distance({0,0,0},{3,4,0})==5);
+ assert((normalize({4096,0,0})==Q{4096,0,0}));
+ assert((normalize({0,0,0})==Q{}));
+ assert(sqrt_q12(4096)==4096&&rom_geometry::div(4096,4096)==4096);
+ Q projected{};
+ assert(distance_to_segment({0,0,0},{40960,0,0},{20480,12288,0},projected)==12288);
+ // Reciprocal rounding gives 4100 rather than 4096 for the segment
+ // direction, so the projected point is not the real-number foot.
+ assert((projected==Q{20504,0,0}));
  cout<<"LCG jump, scaled selection, geometric threshold: PASS\n";
 }

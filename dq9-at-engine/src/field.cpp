@@ -15,8 +15,11 @@
 #include <iomanip>
 #include <sstream>
 #include <memory>
+#include "rom_geometry.hpp"
 using namespace std;
 struct V { double x,y,z; V operator+(V b)const{return{x+b.x,y+b.y,z+b.z};} V operator-(V b)const{return{x-b.x,y-b.y,z-b.z};} V operator*(double s)const{return{x*s,y*s,z*s};} };
+rom_geometry::Q raw_q12(V p){return {llround(p.x*4096),llround(p.y*4096),llround(p.z*4096)};}
+V world_q12(rom_geometry::Q p){return {p[0]/4096.,p[1]/4096.,p[2]/4096.};}
 double dot(V a,V b){return a.x*b.x+a.y*b.y+a.z*b.z;}
 double norm(V a){return sqrt(dot(a,a));}
 double dist(V a,V b){return norm(a-b);}
@@ -47,10 +50,28 @@ void read_groups(const Bytes& b,map<int,Map>& maps){
   p=end;
  }
 }
-struct Row{int f,zone,map,yaw;V p;string keys;int spawn_ms=-1,move_ms=-1,recorded_node=-1;vector<V> party;};
+struct Row{int f,zone,map,yaw;V p;string keys;int spawn_ms=-1,move_ms=-1,recorded_node=-1;vector<V> party;int image_spawn_ms=-1,image_move_ms=-1;};
 vector<Row> load_trace(string path){ifstream in(path);if(!in)throw runtime_error(path);vector<Row> r;string line;while(getline(in,line)){if(line.empty())continue;istringstream s(line);Row a{};int x,y,z;if(!(s>>a.f>>a.zone>>a.map>>a.yaw>>x>>y>>z>>a.keys))throw runtime_error("bad trace row");a.p={x/4096.,y/4096.,z/4096.};
- if(s>>a.spawn_ms){int count;if(!(s>>a.move_ms>>a.recorded_node>>count)||count<0||count>4||a.spawn_ms<0||a.move_ms<0)throw runtime_error("bad recorded schedule");for(int i=0;i<count;i++){if(!(s>>x>>y>>z))throw runtime_error("bad party row");a.party.push_back({x/4096.,y/4096.,z/4096.});}string extra;if(s>>extra)throw runtime_error("extra trace columns");}
+ string kind;
+ if(s>>kind){
+  if(kind=="image_clock"){
+   if(!(s>>a.image_spawn_ms>>a.image_move_ms))throw runtime_error("bad image clock");
+   auto ok=[](int v){return v==0||v==33||v==50;};
+   if(!ok(a.image_spawn_ms)||!ok(a.image_move_ms)||(a.image_spawn_ms&&a.image_move_ms))throw runtime_error("bad image clock hypothesis");
+  }else{
+   size_t used=0;a.spawn_ms=stoi(kind,&used);int count;
+   if(used!=kind.size()||!(s>>a.move_ms>>a.recorded_node>>count)||count<0||count>4||a.spawn_ms<0||a.move_ms<0)throw runtime_error("bad recorded schedule");
+   for(int i=0;i<count;i++){if(!(s>>x>>y>>z))throw runtime_error("bad party row");a.party.push_back({x/4096.,y/4096.,z/4096.});}
+  }
+  string extra;if(s>>extra)throw runtime_error("extra trace columns");
+ }
  r.push_back(a);}return r;}
+int field_spawn_ms(const Row& a,int active,int phase){
+ return a.f<active?0:a.image_spawn_ms>=0?a.image_spawn_ms:a.f%2==phase?33:0;
+}
+int field_move_ms(const Row& a,int active,int phase){
+ return a.f<active?0:a.image_move_ms>=0?a.image_move_ms:a.f%2!=phase?33:0;
+}
 int nearest(const Map& m,V p){int best=0;for(int i=1;i<(int)m.nodes.size();i++)if(dist(p,m.nodes[i].p)<dist(p,m.nodes[best].p))best=i;return best;}
 // func_020339c8: last closer neighbor in ROM order, NOT the nearest neighbor.
 int advance_node(const Map& m,int current,V p){if(current<0||current>=(int)m.nodes.size())return nearest(m,p);int best=current;double old=dist(p,m.nodes[current].p);for(int i:m.nodes[current].adj)if(dist(p,m.nodes[i].p)<old)best=i;return best;}
@@ -69,15 +90,28 @@ struct Choice {vector<int> candidates; int best=-1;};
 // Geometry is a function of the protagonist path and ROM graph, not Z.
 // Keep the ROM-order candidates and their directional scores. Occupancy
 // is a separate, history-dependent guard, not a guessed empty-node mask.
-// The numeric predicates remain the existing double-precision approximation.
+// Q12 directional scores and own-node distance use the v4 rounding rules.
 struct SpawnGeometry {vector<pair<int,double>> candidates;};
 SpawnGeometry spawn_geometry(const Map& m,int here,V p,int yaw){
  SpawnGeometry g;
  if(here<0||here>=(int)m.nodes.size()||m.nodes[here].adj.empty())return g;
  vector<int> nodes=m.nodes[here].adj;
- if(dist(m.nodes[here].p,p)>5&&find(nodes.begin(),nodes.end(),here)==nodes.end())nodes.push_back(here);
- double s=sin(yaw/4096.),co=cos(yaw/4096.);
- for(int i:nodes){V d=m.nodes[i].p-p;double len=norm(d);g.candidates.push_back({i,len>0?(d.x*s+d.z*co)/len:0});}
+ auto q=raw_q12(p);
+ if(rom_geometry::distance(raw_q12(m.nodes[here].p),q)>0x5000&&find(nodes.begin(),nodes.end(),here)==nodes.end())nodes.push_back(here);
+ // ExtendedVectorMath.cpp: fix32sin/cos use the 4096-entry Q12 LUT.
+ // This mathematical table is byte-equivalent to the supplied JPN ROM's
+ // 8192 signed halfwords (independent extraction verified in validation).
+ static const auto lut=[](){
+  array<array<int,2>,4096> t{};
+  for(int i=0;i<4096;++i){double a=i*acos(-1.)/2048.;t[i]={int(lround(4096*sin(a))),int(lround(4096*cos(a)))};}
+  return t;
+ }();
+ int i=(uint16_t((int64_t(yaw)*65536)/0x6488)>>4);
+ rom_geometry::Q facing{lut[i][0],0,lut[i][1]};
+ for(int n:nodes){
+  auto d=rom_geometry::normalize(rom_geometry::sub(raw_q12(m.nodes[n].p),q));
+  g.candidates.push_back({n,rom_geometry::inner(facing,d)/4096.});
+ }
  return g;
 }
 Choice select_node(const SpawnGeometry& g,const vector<Actor>& actors){
@@ -92,12 +126,13 @@ Choice select_node(const SpawnGeometry& g,const vector<Actor>& actors){
 Choice select_node(const Map& m,int here,V p,int yaw,const vector<Actor>& actors){
  return select_node(spawn_geometry(m,here,p,yaw),actors);
 }
-// func_020733d8:423-444 and func_02031468, double precision approximation.
-// Ground height is not reconstructed: node/segment y for geometry, player y
-// for flat-field actor spawn position. Explicitly approximate, not bit exact.
-bool spawn_pos(const Map& m,int here,int to,V p,V& out){V a=m.nodes[to].p,b=m.nodes[here].p;out=a;
- if(here!=to&&dist(a,p)>10){V d=b-a;double dd=dot(d,d);V q=dd>0?a+d*clamp(dot(p-a,d)/dd,0.,1.):p;double dis=dist(q,p);if(dis>0){if(dis>=10)return false;double r=sqrt(max(0.,100-dis*dis));if(r>5){V t=a-q;double len=norm(t);if(len>0)out=q+t*(min(len,r)/len);}}}
- return dist(out,p)>=3.5;
+// Projection and leader guard follow the v4 Q12 routines. Ground-height,
+// alternate party positions, object flags and physics are separate state.
+bool spawn_pos(const Map& m,int here,int to,V p,V& out){
+ rom_geometry::Q q{};
+ bool ok=rom_geometry::birth_position(raw_q12(m.nodes[here].p),raw_q12(m.nodes[to].p),raw_q12(p),here==to,q);
+ out=world_q12(q);
+ return ok&&!rom_geometry::party_blocks(q,raw_q12(p));
 }
 struct BranchRequest:runtime_error{using runtime_error::runtime_error;};
 struct ImpossibleDraw{};
@@ -175,10 +210,12 @@ struct Engine{int here=-1,timer=0,zone=0,tod=0;vector<Actor> actors;Random rng;i
   // State-enter/movement collision and other dispatch cases remain incomplete.
   if(m&&x.state==1&&x.clock>4000&&!x.flag17c&&!x.flag17b&&x.mode==1){
    if(x.previous==4||x.previous==5||x.previous==6){unsupported=true;return;}
-   bool first=!(x.flag17d&0x40);int old=x.target;
    auto c=move_target(*m,x,actors,rng);x.node=c.node;x.target=m->nodes[c.node].id;
-   bool want_move=(!first&&!c.blocked)||(old!=x.target&&!c.blocked);
-   if(want_move&&dist(x.p,m->nodes[c.node].p)>=1){x.flag17d|=0x40;change(2);unsupported=true;}
+   // 02076df4: the first request can enter state 2 even when
+   // targetNodeId is unchanged. 02076fdc rejects only distance < 1.
+   // A rejected enter keeps state/time; the first-request flag remains set.
+   bool want_move=!c.blocked;
+  if(want_move&&rom_geometry::distance(raw_q12(x.p),raw_q12(m->nodes[c.node].p))>=0x1000){x.flag17d|=0x40;change(2);unsupported=true;}
   }else if(x.state==2||x.state==3||x.state==5||x.state==6){unsupported=true;}
  }
  void move(V p,int dt){for(auto& x:actors)move_one(x,p,dt);}
@@ -196,6 +233,9 @@ struct Engine{int here=-1,timer=0,zone=0,tod=0;vector<Actor> actors;Random rng;i
   V pos;bool valid=spawn_pos(m,here,to,a.p,pos);if(attempts){*attempts<<f<<'\t'<<here<<'\t'<<to<<'\t'<<(c.best<0?"random":"direction")<<'\t';for(int n:c.candidates)*attempts<<n<<',';*attempts<<'\t'<<pos.x<<'\t'<<pos.y<<'\t'<<pos.z<<'\t';}
   auto reason=[&](string s){if(attempts)*attempts<<s<<'\n';};
   if(!valid){reason("distance");return;}
+  // 02073dfc also checks the other same-zone party members, not just
+  // the protagonist. A supplied party list is a diagnostic hypothesis.
+  for(auto member:a.party)if(rom_geometry::party_blocks(raw_q12(pos),raw_q12(member))){reason("party_distance");return;}
   for(auto& x:actors)if(box(x.p,pos,3,5,5,3)){reason("crowd_node="+to_string(x.node));return;}
   if(m.nodes[to].flags&2){reason("flags");return;}reason("group");
   vector<const Group*> eligible,all;for(auto& g:m.groups){if(g.tod==0&&tod==0)continue;if(g.tod==1&&tod!=0)continue;all.push_back(&g);if(!g.attr||(g.attr&m.nodes[to].attr))eligible.push_back(&g);}
@@ -218,9 +258,10 @@ int main(int argc,char** argv){try{
  Engine e;e.rng.s=jump(seed,startidx);e.rng.symbolic=string(argv[10])=="symbolic";e.rng.log=&rng;e.ev=&ev;e.tod=tod;e.attempts=&attempts;e.chase=string(argv[10])=="chase";if(e.chase)e.behaviour=make_shared<const map<int,Behaviour>>(read_behaviour(read(dir+"/fld_mons_data.bin")));
  int lastzone=-1;Row last=rows.front();bool first=true;
  for(auto& a:rows){if(a.zone!=lastzone){e.zone=a.zone;e.actors.clear();e.timer=first?init:0;e.here=maps.count(a.zone)?nearest(maps.at(a.zone),a.p):-1;lastzone=a.zone;}
-  if(maps.count(a.zone)&&a.f>=active&&a.f%2==phase){auto& m=maps.at(a.zone);if(!first&&last.zone==a.zone){e.rng.f=a.f-1;try{e.spawn(m,last,a.f,33);}catch(const BranchRequest& b){cerr<<"branch frame="<<e.rng.f<<" Y="<<e.rng.y+1<<" "<<b.what()<<'\n';break;}}e.here=player_node(m,a.p);}
+  int sm=field_spawn_ms(a,active,phase),mm=field_move_ms(a,active,phase);
+  if(maps.count(a.zone)&&sm){auto& m=maps.at(a.zone);if(!first&&last.zone==a.zone){e.rng.f=a.f-1;try{e.spawn(m,last,a.f,sm);}catch(const BranchRequest& b){cerr<<"branch frame="<<e.rng.f<<" Y="<<e.rng.y+1<<" "<<b.what()<<'\n';break;}}e.here=player_node(m,a.p);}
   // Stationary despawn approximation. Moving/chasing actors are not yet simulated.
-  if(maps.count(a.zone)&&a.f>=active&&a.f%2!=phase){e.rng.f=a.f;e.update_slots(maps.at(a.zone),a,33);}
+  if(maps.count(a.zone)&&mm){e.rng.f=a.f;e.update_slots(maps.at(a.zone),a,mm);}
   // The model is intentionally incomplete after field monster behaviour starts.
   // Frozen extension is diagnostic only, never a sound exclusion criterion.
   for(auto& x:e.actors)if(a.f-x.born>=120)e.unsupported=true;

@@ -54,19 +54,19 @@ vector<BirthDomain> inverse_births(const vector<Row>& rows,const Map& m,
  for(auto& [f,samples]:obs.frames)for(auto& t:samples)if(t.id.rfind("R_",0)==0)track[t.id].push_back({f,&t});
  vector<int> here(rows.size(),-1);int h=nearest(m,rows[0].p);
  for(size_t i=0;i<rows.size();i++){
-  here[i]=h;auto& r=rows[i];if(r.f>=active&&r.f%2==phase)h=player_node(m,r.p);
+  here[i]=h;auto& r=rows[i];if(field_spawn_ms(r,active,phase))h=player_node(m,r.p);
  }
  vector<BirthDomain> out;
  for(auto& [id,samples]:track){
   BirthDomain d{samples.front().first,samples.back().first,-1,id,{}};
   set<int> species;for(auto& o:samples.front().second->alternatives)species.insert(o.species);
   for(int f=max(2,active);f<=d.first;f++){
-   if(f%2!=phase)continue;int src=here[f-1];auto& player=rows[f-2];
+   if(!field_spawn_ms(rows[f-1],active,phase))continue;int src=here[f-1];auto& player=rows[f-2];
    if(src<0)continue;auto nodes=m.nodes[src].adj;nodes.push_back(src);
    sort(nodes.begin(),nodes.end());nodes.erase(unique(nodes.begin(),nodes.end()),nodes.end());
    for(int to:nodes){
     if(m.nodes[to].flags&2)continue;
-    if(to==src&&find(m.nodes[src].adj.begin(),m.nodes[src].adj.end(),src)==m.nodes[src].adj.end()&&dist(m.nodes[src].p,player.p)<=5)continue;
+    if(to==src&&find(m.nodes[src].adj.begin(),m.nodes[src].adj.end(),src)==m.nodes[src].adj.end()&&rom_geometry::distance(raw_q12(m.nodes[src].p),raw_q12(player.p))<=0x5000)continue;
     V pos;if(!spawn_pos(m,src,to,player.p,pos))continue;pos.y=player.p.y;
     V facing=player.p-pos;double len=norm(facing);if(len>0)facing=facing*(1/len);
     for(int sp:species){

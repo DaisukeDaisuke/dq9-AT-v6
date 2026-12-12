@@ -1,0 +1,219 @@
+"""3zip marker intervals -> ROM node-cell DAG, without seed or guest data.
+
+The node assignment within each Q12 integer-world cell is exact for
+func_02028524. The across-frame edges are a necessary free-motion envelope,
+not a proof of full physical reachability. Height, marker association, lag,
+entry and maximum displacement remain explicit hypotheses. A node cell is
+not a point pose and must not be substituted for one in field.cpp.
+"""
+import argparse
+import json
+import math
+import struct
+from pathlib import Path
+
+Q = 4096
+
+
+def read_nodes(path):
+    """Read the same ROM path.gp2 member as field.cpp, in ROM order."""
+    data = Path(path).read_bytes()
+    def u32(p):
+        return struct.unpack_from("<I", data, p)[0]
+    p = next((p for p in range(0, len(data)-7, 4)
+              if u32(p) == 0x01010068), None)
+    if p is None:
+        raise ValueError("no ROM node tag")
+    n = u32(p+4)
+    p += 8
+    nodes, ids = [], {}
+    for i in range(n):
+        if u32(p) != 0xa5050064:
+            raise ValueError("bad node record")
+        ident = u32(p+8)
+        if ident in ids:
+            raise ValueError("duplicate node id")
+        ids[ident] = i
+        nodes.append({"id": ident,
+                      "xyz": tuple(math.trunc(x) for x in struct.unpack_from("<3f", data, p+16)),
+                      "adj": []})
+        p += 28
+    if u32(p) != 0xff000069 or u32(p+4) != 0x0101006a:
+        raise ValueError("bad edge header")
+    n_edges = u32(p+8)
+    p += 12
+    for _ in range(n_edges):
+        if u32(p) != 0x15030065:
+            raise ValueError("bad edge record")
+        a,b = ids[u32(p+4)], ids[u32(p+8)]
+        nodes[a]["adj"].append(b)
+        nodes[b]["adj"].append(a)
+        p += 16
+    if not nodes:
+        raise ValueError("empty ROM graph")
+    return nodes
+
+
+def node_at(nodes, raw):
+    # Arithmetic right shift and first-index tie rule from func_02028524.
+    xyz = tuple(v//Q for v in raw)
+    return min(range(len(nodes)),
+               key=lambda i: sum(abs(a-b) for a,b in zip(xyz,nodes[i]["xyz"])))
+
+
+def marker_boxes(player, end, lag, height, max_step):
+    """Intersect Q12 marker rectangles and forward/backward speed envelopes."""
+    if max_step < 0 or not 1 <= end <= len(player["positions"]):
+        raise ValueError("bad horizon or displacement bound")
+    entry = player.get("entry")
+    if entry is None or not player.get("chosen_track"):
+        raise ValueError("UNRESOLVED_HISTORY: no entry/marker association")
+    track = player["chosen_track"]
+    source = len(player["positions"])
+    rects = [None]*end
+    for i in range(end):
+        j = max(0,min(source-1,i+lag))
+        if str(j) in track:
+            x,z = track[str(j)]
+            rects[i] = ((math.ceil(x[0]),math.floor(x[1])),
+                        (height,height),
+                        (math.ceil(z[0]),math.floor(z[1])))
+    rects[0] = tuple((int(v),int(v)) for v in entry["raw"])
+    if rects[0][1] != (height,height):
+        raise ValueError("entry and height hypothesis differ")
+    def expand(r):
+        return ((r[0][0]-max_step,r[0][1]+max_step),(height,height),
+                (r[2][0]-max_step,r[2][1]+max_step))
+    def intersect(a,b):
+        if a is None:
+            return b
+        r = tuple((max(x[0],y[0]),min(x[1],y[1])) for x,y in zip(a,b))
+        if any(x>y for x,y in r):
+            raise ValueError("UNRESOLVED_POSITION: marker/speed hypothesis contradiction")
+        return r
+    for i in range(1,end):
+        rects[i] = intersect(rects[i],expand(rects[i-1]))
+    for i in range(end-2,-1,-1):
+        rects[i] = intersect(rects[i],expand(rects[i+1]))
+    return rects
+
+
+def distance_bounds(box, xyz):
+    """Bounds for the exact rounded Q12 distance to a fixed point.
+
+    func_020c3030: (isqrt(sum(delta^2)<<2)+1)>>1.
+    """
+    lo,hi = 0,0
+    for (a,b),v in zip(box,xyz):
+        d = max(a-v,v-b,0)
+        lo += d*d
+        hi += max(abs(a-v),abs(b-v))**2
+    return (math.isqrt(lo<<2)+1)>>1, (math.isqrt(hi<<2)+1)>>1
+
+
+def greater(bounds, threshold):
+    lo,hi = bounds
+    return [False] if hi<=threshold else [True] if lo>threshold else [False,True]
+
+
+def less(bounds, threshold):
+    lo,hi = bounds
+    return [True] if hi<threshold else [False] if lo>=threshold else [False,True]
+
+
+def cells(nodes, box):
+    """Split only where the integer-world node predicate can change."""
+    for x in range(box[0][0]//Q,box[0][1]//Q+1):
+        for y in range(box[1][0]//Q,box[1][1]//Q+1):
+            for z in range(box[2][0]//Q,box[2][1]//Q+1):
+                b = tuple((max(lo,v*Q),min(hi,(v+1)*Q-1))
+                          for (lo,hi),v in zip(box,(x,y,z)))
+                node = node_at(nodes,tuple(t[0] for t in b))
+                d = distance_bounds(b,tuple(v*Q for v in nodes[node]["xyz"]))
+                yield {"node":node,"box":b,
+                       "self_candidate":greater(d,0x5000)}
+
+
+def gap(a,b):
+    return max(max(x[0]-y[1],y[0]-x[1],0) for x,y in zip(a,b))
+
+
+def build(nodes, boxes, max_step, budget=1000000):
+    """Keep predecessor relation between cells (not a union of node labels)."""
+    layers, total = [],0
+    for i,box in enumerate(boxes):
+        layer=[]
+        for c in cells(nodes,box):
+            if i:
+                parents=[j for j,p in enumerate(layers[-1])
+                         if gap(p["box"],c["box"])<=max_step]
+                if not parents:
+                    continue
+                c["parents"]=parents
+            else:
+                c["parents"]=[]
+            layer.append(c)
+            total+=1
+            if total>budget:
+                raise ValueError("UNRESOLVED_LIMIT: pose cell budget")
+        if not layer:
+            raise ValueError(f"UNRESOLVED_POSITION at frame {i+1}")
+        layers.append(layer)
+    # Backward viability in this necessary-motion relation. Preserve original
+    # indices, since later predicate branches depend on cell context.
+    support=set(range(len(layers[-1])))
+    for layer in reversed(layers):
+        parents=set()
+        for j,c in enumerate(layer):
+            c["supported"]=j in support
+            if j in support:
+                parents.update(c["parents"])
+        support=parents
+    return layers
+
+
+def direct_spawn_guards(nodes, cell, target):
+    """ROM thresholds for a *fixed* candidate node, before occupancy/ranking.
+
+    When projection is required, the actual birth point is not the node;
+    its party-distance predicate must be evaluated after Q12 projection.
+    Never label it blocked just by distance to the unprojected node.
+    """
+    b = cell["box"]
+    d=distance_bounds(b,tuple(v*Q for v in nodes[target]["xyz"]))
+    projection = [False] if target==cell["node"] else greater(d,0xa000)
+    return dict(distance_q12=d, projection=projection,
+                direct_party_block=less(d,0x3800) if False in projection else None,
+                projected_party_block="requires_projection" if True in projection else None)
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("rom_path_member",type=Path)
+    p.add_argument("player",type=Path)
+    p.add_argument("out",type=Path)
+    p.add_argument("--lag",type=int,required=True)
+    p.add_argument("--height",type=int,required=True)
+    p.add_argument("--end",type=int,required=True)
+    p.add_argument("--max-step",type=int,required=True,
+                   help="explicit raw-Q12 ordinary-motion envelope per captured frame")
+    a=p.parse_args()
+    nodes=read_nodes(a.rom_path_member)
+    player=json.loads(a.player.read_text(encoding="utf-8"))
+    boxes=marker_boxes(player,a.end,a.lag,a.height,a.max_step)
+    layers=build(nodes,boxes,a.max_step)
+    counts=[len({c["node"] for c in l if c["supported"]}) for l in layers]
+    result=dict(certified=False,source="3zip chosen_track Q12 rectangles + ROM path nodes",
+                assumptions=dict(lag=a.lag,height=a.height,max_step=a.max_step,
+                                 marker_association="chosen_track",motion="ordinary free-motion necessary bound"),
+                layers=layers, node_count=len(nodes), node_domain_sizes=counts)
+    with a.out.open("x",encoding="utf-8") as f:
+        json.dump(result,f,separators=(",",":"))
+    print(json.dumps(dict(frames=len(layers),cells=sum(len(l) for l in layers),
+                          edges=sum(len(c["parents"]) for l in layers for c in l),
+                          ambiguous_node_frames=sum(n>1 for n in counts),
+                          max_nodes=max(counts),certified=False)))
+
+
+if __name__=="__main__":
+    main()
