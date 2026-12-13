@@ -1,5 +1,8 @@
 # 02 主人公位置・固定小数点・時間
 
+> **Astra旧資料｜現行の指示・優先順位ではない。** 位置復元の精度を単独の目標にしない。
+> 作業前に[再発禁止事項](../../AGENTS.md)・[36章の目的](36-metal-slime-window.md)・[34章の直前区間](34-at-identification-first.md)を確認する。
+
 更新：画像アダプタと推定器の整理、既知操作の独立試験復元、ATとの再探索の切断は `09-player-feedback.md` を参照。
 
 根拠：gsfd.txt（座標系分離と540F）、ggggg.txt 22–257, 538–555、position_poc README、ffffsaaa.txt 102–232。v4参照: func_02024e78, func_020251bc, func_0202555c, func_02032e58, UpdateGameObjectTurn_02033710, func_0203348c, func_020332ac。

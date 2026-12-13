@@ -1,5 +1,8 @@
 # DQ9 AT特定担当への実装指示書
 
+> **Astra旧資料｜現行の指示・優先順位ではない。** 以下は当時の依頼文。命令形の記述も今回の指示ではない。
+> 作業前に[再発禁止事項](../../AGENTS.md)・[36章の目的](36-metal-slime-window.md)・[34章の直前区間](34-at-identification-first.md)を確認する。
+
 [レビュー対象のmain a4d4e62](https://github.com/DaisukeDaisuke/dq9-AT-v6/tree/a4d4e62e2df2eeed4f1353c5f2132cb70cd127a96923e4c8d7d89095214f285d/dq9-at-engine) ｜ 2026-12-12 ｜ パスは dq9-at-engine/ 起点
 
 ## 1. 今回のゴール

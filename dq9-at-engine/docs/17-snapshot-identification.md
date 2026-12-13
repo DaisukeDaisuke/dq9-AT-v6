@@ -1,5 +1,8 @@
 # 17 実ゲームの識別力と近似モデルの識別力を分離する
 
+> **Astra旧資料｜現行の指示・優先順位ではない。** 途中状態を揃えた33候補の実測と5,001候補のモデル比較は、動画だけでのAT特定試験ではない。
+> 作業前に[再発禁止事項](../../AGENTS.md)・[36章の目的](36-metal-slime-window.md)・[34章の直前区間](34-at-identification-first.md)を確認する。
+
 根拠: DQ9-AT-engine-brief.md、元 dq9-at (3).zip の ffffsaaa.txt 253–321・323以降、ddddfff.txt 428–454、ggggg.txt 546–589、JPN v4 func_02078e60 / func_02076df4 / func_02076ccc / func_ov017_021a1ad0 / func_02076fdc / func_020771fc。旧78000 DSTの数値は現在の実証に使わない。旧移動16/17一致は要求時刻を校正した局所実験であり、要求時刻の自力予測ではない。
 
 ## 独立の実ゲーム反実仮想
