@@ -10,6 +10,7 @@ v9の同一途中DSTでATだけを変えた33候補の実測と、5,001候補の
 * **AT接続後、出生ごとにYを調べる診断は[31章](docs/31-attempt-gap.md)**。成功後の最小標本差と、実測整合経路の辺を固定しても失敗だけで9通りのYが残る反例。
 * [31章補足：出生間隔と失敗回数の同時成立](docs/31-interval-audit.md)。全経路での比較と固定経路の事後検査。
 * [32章：個体識別とnode占有状態の分離](docs/32-node-occupancy.md)。seedなしで種族と位置を別々に伏せ、候補を減らす占有と近傍判定の根拠を切り分ける。
+* [33章：マイクロスライドDAGの逆問題と4→5出生間の判定境界](docs/33-microslide-constraints.md)。静止した敵でも近傍判定が反転する条件と、試行時点の不確かさを整理する。
 * **精密時計なし・未説明消費なしのROM試行版は[30章](docs/30-rom-attempts.md)**。`compile --rom-attempts 2 --heading-span 8 --node-policy hold` で進行方位、占有、fallbackと出生失敗の条件付きDAGを作る。`slide --max-y 80` で初めてseedを与える。v9の全消費増分を事後照合し、成功・失敗辺の有無と識別力を区別した。陽性のみではなおAT未特定。
 * **映像からのマイクロスライドDAGの基本は[29章](docs/29-sampled-birth-events.md)**。`rta_node_input.py` → `rta_birth_relation.py compile`（seed・内部時計なし）→ `slide` → `witness`。観測個体の出生候補を位置DAGと結び、指定した `(Z,Y)` から主人公セル列と個体履歴を取り出す。精密時計の復元は入口条件にしない。v9の内部値は独立検証用。後述の `run.py` は別の比較経路。
 
