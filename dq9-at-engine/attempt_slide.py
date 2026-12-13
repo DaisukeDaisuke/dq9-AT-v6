@@ -37,20 +37,24 @@ def merge(rows):
     return tuple(out)
 
 
-def reverse(plan, seed, lo, cap, max_y=None):
+def reverse(plan, seed, lo, cap, max_y=None, *, any_end=False):
     """For a witness, fix terminal A=cap instead of carrying a Y dimension.
 
+    With any_end, return suffix masks for any terminal in [lo, cap].
     Successor rows are interned per layer. Identical suffix languages on the
     tape may share a query result; the original state/edge IDs never merge.
     """
     if plan['format'] != FORMAT or not 0 <= seed < 1 << 32 or not 0 <= lo <= cap:
         raise ValueError('invalid attempt plan, seed or AT range')
     fixed = max_y is None
+    if any_end and not fixed:
+        raise ValueError('any_end is only for suffix masks')
     if not fixed and not 0 <= max_y <= cap:
         raise ValueError('invalid max Y')
     tape = raw_tape(seed, cap)
     masks = event_masks(plan, tape, lo)
-    terminal = (1 << cap if fixed else (1 << (cap+1)) - (1 << lo),)
+    window = (1 << (cap+1)) - (1 << lo)
+    terminal = (1 << cap if fixed and not any_end else window,)
     back = []
     following, rows = [], [terminal]
     for layer in reversed(plan['layers']):
@@ -126,6 +130,62 @@ def slide(plan, seed, lo=0, hi=3000, cap=3000, max_y=80):
                 seed=seed, lo=lo, hi=hi, current_cap=cap, max_y=max_y, cases=cases,
                 bounded_Z_count=zset.bit_count(), bounded_A_count=aset.bit_count(),
                 unknown_budget=0, meaning='conditional ROM attempt edges only; absolute Z bits; no safe exclusions')
+
+
+def birth_support(plan, seed, z, max_y, cap=3000):
+    """Project complete paths at known Z onto Y just after each birth.
+
+    Each set is a marginal over histories, not a collection of independent
+    choices. At a cut we keep only offsets that can still finish the DAG.
+    """
+    if not 0 <= z <= cap or max_y < 0:
+        raise ValueError('invalid Z or Y limit')
+    top = min(z+max_y, cap)
+    tape, back = reverse(plan, seed, z, top, any_end=True)
+    masks = event_masks(plan, tape, z)
+    terminal = (1 << (top+1)) - (1 << z)
+    frontier = {k: 1 << z for k, bits in enumerate(back[0]) if bits & (1 << z)}
+    cuts = [0]*len(plan['tracks'])
+    end = 0
+
+    def advance(bits, event):
+        width, guard = masks[event]
+        return (bits & guard) << width
+
+    for i, layer in enumerate(plan['layers']):
+        following = {}
+        for k, start in frontier.items():
+            state = layer[k]
+            for move, failures, birth, succ in state['edges']:
+                bits = start if move == NONE else advance(start, move)
+                step = bits
+                for _ in range(plan['attempts_per_sample'] - (birth != NONE)):
+                    if not failures or not step:
+                        break
+                    more = 0
+                    for f in failures:
+                        more |= advance(step, f)
+                    bits |= more
+                    step = more
+                if birth != NONE:
+                    bits = advance(bits, birth)
+                viable = 0
+                if not succ:
+                    viable = bits & terminal
+                    end |= viable
+                for j in succ:
+                    common = bits & back[i+1][j]
+                    if common:
+                        following[j] = following.get(j, 0) | common
+                        viable |= common
+                if birth != NONE:
+                    cuts[state['entry_mask'].bit_count()] |= viable
+        frontier = following
+
+    def ys(bits):
+        return [a-z for a in range(z, top+1) if bits & (1 << a)]
+
+    return dict(Z=z, Y_after_birth=[ys(b) for b in cuts], Y_at_Z=ys(end))
 
 
 def witness(plan, seed, z, y):

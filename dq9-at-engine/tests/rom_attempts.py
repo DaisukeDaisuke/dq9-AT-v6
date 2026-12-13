@@ -6,11 +6,13 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from at_chain import chain
-from attempt_slide import slide, witness
+from attempt_slide import birth_support, slide, witness
+from validation.audit_attempt_gap import restrict_gap
 from player.attempt_geometry import Q, geometry, heading_sectors, selectors
 from rom_attempts import compile_attempts
 from rta_birth_relation import compile_plan, pose_witness
 from validation.audit_rom_attempts import audit_trace
+from validation.audit_birth_interval import interval_support
 
 
 def node(x, adj=(), flags=0, attr=1, z=0):
@@ -47,6 +49,22 @@ def tape(seed, cap):
 
 
 class AttemptTest(unittest.TestCase):
+    def test_interval_keeps_counts_and_terminal_offsets_joint(self):
+        def state(mask, failures, birth, succ):
+            return dict(entry_mask=mask, edges=[(-1, failures, birth, succ)])
+        events = [dict(width=w, choices=(), ranges=[(0, 32768)]*w) for w in (1, 2)]
+        plan = dict(format='rta-rom-attempts-v1', tracks=[{}, {}], events=events,
+                    attempts_per_sample=2, layers=[
+                        [state(0, [0], 1, [0])], [state(1, [0, 1], 1, [0])],
+                        [state(3, [1], -1, [])]])
+        def query(counts=None):
+            return interval_support(plan, 7, 3, 10, 1, event_counts=counts)
+        self.assertEqual(query([1, 2, 1]), [dict(start=0, stop=1, retries=1, terminal_y=[7, 8])])
+        self.assertEqual(query([2, 1, 0]), [dict(start=0, stop=1, retries=0, terminal_y=[5])])
+        self.assertEqual(query([1, 3, 0]), [])
+        self.assertEqual(sorted({y for row in query() for y in row['terminal_y']}),
+                         birth_support(plan, 7, 3, 10)['Y_at_Z'])
+
     def test_rank_tie_and_optional_self(self):
         nodes = [node(0, [2,1]), node(6,z=-2), node(6,z=2)]
         sig, _ = geometry(nodes, pose(0), [((Q,Q),(0,0))], [])
@@ -140,8 +158,59 @@ class AttemptTest(unittest.TestCase):
         p,_ = graph([node(0,[1]),node(-6)],[track(1)],[group(delay=4)])
         rows = [dict(atDraws=0, actors=dict(monsters=[])),
                 dict(atDraws=5, actors=dict(monsters=[dict(instance=9,spawnTable=7)]))]
-        self.assertTrue(audit_trace(p,rows,[9],0,[[],[2,3]])['joint'])
+        route = []
+        self.assertTrue(audit_trace(p,rows,[9],0,[[],[2,3]],pin=route)['joint'])
+        self.assertEqual(len(route), len(rows))
+        self.assertEqual(birth_support(dict(p, layers=route), 0, 0, 5)['Y_at_Z'], [3,5])
         self.assertFalse(audit_trace(p,rows,[9],0,[[],[1,1,3]])['joint'])
+
+    def test_gap_and_birth_support(self):
+        # Same poses, births and held state. Singleton fallback consumes 1
+        # on crowd rejection or 2 on group delay. Both raw guards are full.
+        def event(ranges, choices=()):
+            return dict(width=len(ranges)+bool(choices), choices=choices,
+                        node_index=53, ranges=ranges)
+        full = (0, 32768)
+        events = [event([full,full]), event([], [53]), event([full],[53])]
+        def state(mask, birth=-1, failures=(), move=-1, succ=(0,)):
+            return dict(entry_mask=mask, held=[], edges=[(move, failures, birth, succ)])
+        p = dict(format='rta-rom-attempts-v1', tracks=[{}, {}], events=events,
+                 attempts_per_sample=2, layers=[
+                     [state(0, 0)], [state(1, failures=[1,2], move=1)],
+                     [state(1, failures=[1,2])], [state(1, 0, succ=())]])
+        v = restrict_gap(p, 2)
+        # Block retries in sample 1, not the move. Two retries are legal
+        # at sample 2, and neither retry resets the success cooldown.
+        cuts = birth_support(v, 0, 10, 10)
+        self.assertEqual(cuts['Y_after_birth'], [[2],[5,6,7,8,9]])
+        self.assertEqual(cuts['Y_at_Z'], [5,6,7,8,9])
+        self.assertEqual(birth_support(v, 0, 10, 10, cap=16)['Y_at_Z'], [5,6])
+        for gap in (1,2,3,4):
+            view = restrict_gap(p, gap)
+            ys = birth_support(view, 0, 10, 12)['Y_at_Z']
+            self.assertEqual(ys, [y for y in range(13) if witness(view,0,10,y)])
+        self.assertEqual(restrict_gap(p, 4)['layers'][0], [])
+        self.assertEqual(restrict_gap(p, 1, first=1)['layers'][0], [])
+        self.assertEqual(slide(p,0), slide(restrict_gap(p,1),0))
+        with self.assertRaises(ValueError):
+            restrict_gap(p, 2, budget=2)
+        # A legal prefix must not be reported when its suffix is impossible.
+        self.assertEqual(birth_support(v, 0, 10, 4)['Y_after_birth'], [[],[]])
+
+    def test_gap_context_survives_join(self):
+        def state(mask, *edges):
+            return dict(entry_mask=mask, held=[], edges=edges)
+        # First birth either at 0 or 1. Both histories meet at the same
+        # original vertex at 2, but only the earlier one can spawn there.
+        birth = (-1, (), 0, (0,))
+        wait = (-1, (), -1, (1,))
+        p = dict(format='rta-rom-attempts-v1', layers=[
+            [state(0, birth, wait)],
+            [state(1, (-1, (), -1, (0,))), state(0, birth)],
+            [state(1, (-1, (), 0, ()))]] )
+        v = restrict_gap(p,2)
+        self.assertEqual(len(v['layers'][1]), 1)
+        self.assertEqual(v['layers'][0][0]['edges'], [(-1, (), 0, [0])])
 
     def test_blackout_absolute_bits_and_joint_predecessors(self):
         def relation(lo, pairs):

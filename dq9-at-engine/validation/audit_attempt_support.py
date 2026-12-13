@@ -16,7 +16,7 @@ def suppress(plan, exclude):
             edges = [(move, tuple(k for k in failures if k not in blocked), birth, succ)
                      for move, failures, birth, succ in state['edges']
                      if move not in blocked and birth not in blocked]
-            states.append(dict(edges=edges))
+            states.append(dict(state, edges=edges))
         layers.append(states)
     return dict(plan, layers=layers)
 
