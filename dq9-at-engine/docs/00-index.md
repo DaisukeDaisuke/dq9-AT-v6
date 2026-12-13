@@ -48,3 +48,6 @@ ROM入口・ミニマップ観測・移動Q12・描画同期 → P(t),L。Pと�
 - [22-position-domains.md](22-position-domains.md): 既知ROMのQ12生成妨害数学、位置区間node DAG、初回移動と通常3Fラグの対照試験。
 - [23-pose-region.md](23-pose-region.md): 画像由来の有限姿勢領域と共同履歴の検算。
 - [25-reverse-pose.md](25-reverse-pose.md) 入口への逆探索、同時観測とv9の画素一致対照。
+- [28章](28-rta-birth-relation.md) 実録画の3zip系位置セルと出生逆拘束。
+- [29章](29-sampled-birth-events.md) 標本別の個体履歴・占有と未説明消費の比較。
+- [30章](30-rom-attempts.md) 方向・fallback・失敗試行の可変消費DAG、通常移動の占有更新と暗転接続、v9全増分監査。

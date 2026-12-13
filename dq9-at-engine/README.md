@@ -7,7 +7,8 @@ v9の同一途中DSTでATだけを変えた33候補の実測と、5,001候補の
 
 ## 入口
 
-* **映像からのマイクロスライドDAGは[29章](docs/29-sampled-birth-events.md)から**。`rta_node_input.py` → `rta_birth_relation.py compile`（seed・内部時計なし）→ `slide` → `witness`。観測個体の出生候補を位置DAGと結び、指定した `(Z,Y)` から主人公セル列と個体履歴を取り出す。精密時計の復元は入口条件にしない。v9の内部値は独立検証用。後述の `run.py` は別の比較経路。
+* **精密時計なし・未説明消費なしのROM試行版は[30章](docs/30-rom-attempts.md)**。`compile --rom-attempts 2 --heading-span 8 --node-policy hold` で進行方位、占有、fallbackと出生失敗の条件付きDAGを作る。`slide --max-y 80` で初めてseedを与える。v9の全消費増分を事後照合し、成功・失敗辺の有無と識別力を区別した。陽性のみではなおAT未特定。
+* **映像からのマイクロスライドDAGの基本は[29章](docs/29-sampled-birth-events.md)**。`rta_node_input.py` → `rta_birth_relation.py compile`（seed・内部時計なし）→ `slide` → `witness`。観測個体の出生候補を位置DAGと結び、指定した `(Z,Y)` から主人公セル列と個体履歴を取り出す。精密時計の復元は入口条件にしない。v9の内部値は独立検証用。後述の `run.py` は別の比較経路。
 
 * `docs/00-index.md`: 研究間の接続・各章・旧研究10件の処置。
 * `docs/01-goal.md` ～ `docs/08-validation.md`: 過去合意の現行評価、コードとの対応、反例・完成条件。

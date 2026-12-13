@@ -21,25 +21,31 @@ def span(bits, width):
 def chain(before, after, *, reentry=False, dmin=0, dmax=None):
     if dmin<0 or (dmax is not None and dmax<dmin):
         raise ValueError("invalid transition consumption")
+    # ROM attempts store absolute bits. The older finite-domain records
+    # store offsets from lo. Never silently mix the two conventions.
+    sampled = before.get('format') == 'rta-rom-support-v1'
     for record in (before,after):
-        if record.get("status")!="FINITE_DOMAIN" or not record.get("seeded"):
-            raise ValueError("need two complete seeded relations")
+        if sampled != (record.get('format') == 'rta-rom-support-v1'):
+            raise ValueError('cannot mix sampled and finite-domain relations')
+        if not sampled and (record.get('status') != 'FINITE_DOMAIN' or not record.get('seeded')):
+            raise ValueError('need two complete seeded relations')
     if before["seed"]!=after["seed"]:
         raise ValueError("seed mismatch")
     info=dict(certified=False,same_lcg_assumed=True,dmin=dmin,dmax=dmax,
-              first_graph=before["graph_id"],second_graph=after["graph_id"])
+              first_graph=before.get('plan_sha256') if sampled else before['graph_id'],
+              second_graph=after.get('plan_sha256') if sampled else after['graph_id'])
     if not reentry:
         return dict(info,status="UNRESOLVED_CONTINUATION",
                     reason="blackout alone cannot clear actors, occupancy and clocks",
                     retained=before)
     lo,hi=after["lo"],after["hi"]
-    width=hi-lo+1
+    origin = 0 if sampled else lo
     # One range per predecessor AT. Its path, terminal, score, Z and Y
     # remain recoverable from predecessor case IDs and the original relation.
     origins={}
     for i,c in enumerate(before["cases"]):
         for j in set_bits(int(c["Z_mask_hex"],16)):
-            a=before["lo"]+j+c["Y"]
+            a=(0 if sampled else before['lo'])+j+c['Y']
             origins.setdefault(a,[]).append(i)
     reachable=0
     outside=False
@@ -51,20 +57,31 @@ def chain(before, after, *, reentry=False, dmin=0, dmax=None):
         l=max(left,lo)
         r=hi if right is None else min(hi,right)
         if r>=l:
-            reachable |= span(1<<(l-lo),r-l)
+            reachable |= span(1<<(l-origin),r-l)
         links.append(dict(A=a,before_cases=ids,Z_range=[left,right]))
     cases=[]
     current=0
     for i,c in enumerate(after["cases"]):
         common=int(c["Z_mask_hex"],16)&reachable
         if common:
-            cases.append(dict(c,after_case=i,Z_mask_hex=hex(common)))
+            item = dict(c,after_case=i,Z_mask_hex=hex(common))
+            if sampled:
+                item['count'] = common.bit_count()
+            cases.append(item)
             current |= common<<c["Y"]
-    return dict(info,status="UNRESOLVED_WINDOW" if outside else "FINITE_DOMAIN",
-                assumed_new_entry=True,predecessors=links,cases=cases,lo=lo,hi=hi,
-                current_AT=[lo+x for x in set_bits(current)],
-                distinct_A=current.bit_count(),seed=after["seed"],seeded=True,
-                graph_id=after["graph_id"])
+    if sampled:
+        # A bounded conditional slide does not become a complete relation
+        # merely because every predecessor lies within the next window.
+        info.update(format=after['format'], plan_sha256=after.get('plan_sha256'),
+                    outside_window=outside, current_cap=after['current_cap'],
+                    max_y=after['max_y'], unknown_budget=0)
+        status = 'UNRESOLVED_FIELD_TRANSITIONS'
+    else:
+        info['graph_id'] = after['graph_id']
+        status = 'UNRESOLVED_WINDOW' if outside else 'FINITE_DOMAIN'
+    return dict(info,status=status,assumed_new_entry=True,predecessors=links,
+                cases=cases,lo=lo,hi=hi,current_AT=[origin+x for x in set_bits(current)],
+                distinct_A=current.bit_count(),seed=after['seed'],seeded=True)
 
 
 if __name__=="__main__":

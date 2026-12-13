@@ -20,6 +20,9 @@ python tests/position_y_dag.py
 python tests/node_y_view.py
 python tests/player_domains.py
 python tests/rta_birth_relation.py
+python tests/rom_attempts.py
+g++ -std=c++20 -O2 tests/attempt_points.cpp -o "$tmp/attempt_points"
+python tests/attempt_points.py "$tmp/attempt_points"
 python tests/pose_region_view.py
 python tests/reverse_query.py --rank
 python tests/boundary.py

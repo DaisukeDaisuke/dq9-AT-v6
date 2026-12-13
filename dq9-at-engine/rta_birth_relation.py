@@ -1,7 +1,8 @@
 """Clock-free positive-birth relation over a sampled protagonist-cell DAG.
 
 This is a deliberately relaxed inverse model, NOT a complete field simulator.
-Unknown draws are represented explicitly; they are not assigned a guessed time.
+Legacy plans allow unknown draws. --rom-attempts instead requires a specific
+ROM event for every draw; neither mode reconstructs a generation clock.
 """
 import argparse
 import hashlib
@@ -60,11 +61,15 @@ def scaled_range(n, lo, hi):
     return lower(lo), lower(hi)
 
 
-def birth_guards(groups, attr, tod, species):
-    """ROM-order group and weighted species draws, kept as paired predicates."""
+def eligible_groups(groups, attr, tod):
     valid = [g for g in groups if not (g['tod'] == 0 and tod == 0)
              and not (g['tod'] == 1 and tod != 0)]
-    eligible = [g for g in valid if not g['attr'] or g['attr'] & attr] or valid
+    return [g for g in valid if not g['attr'] or g['attr'] & attr] or valid
+
+
+def birth_guards(groups, attr, tod, species):
+    """ROM-order group and weighted species draws, kept as paired predicates."""
+    eligible = eligible_groups(groups, attr, tod)
     result = []
     for i, g in enumerate(eligible):
         total = sum(w for _, w in g['entries'])
@@ -103,13 +108,15 @@ def near_region(a, b, radius):
     return sum(max(x - v, u - y, 0)**2 for (x, y), (u, v) in zip(a, b)) <= radius**2
 
 
-def anchor_box(track, radius):
+def anchor_box(track, radius, scope='all'):
     """Common XZ birth anchor, assuming bounded per-axis displacement.
 
     This is a spatial hypothesis, not a ROM speed or a visibility deadline.
     An empty intersection rules out this hypothesis, not the track itself.
     """
-    boxes = [o['world'] for o in track['observations'] if 'world' in o]
+    first = min(o['sample'] for o in track['observations'])
+    boxes = [o['world'] for o in track['observations'] if 'world' in o
+             and (scope == 'all' or o['sample'] == first)]
     if not boxes:
         raise ValueError('anchor hypothesis needs a world box for each track')
     if any(len(b) != 2 or any(len(d) != 2 or not all(map(math.isfinite, d))
@@ -119,7 +126,8 @@ def anchor_box(track, radius):
                   min(b[j][1] for b in boxes) + radius) for j in range(2))
 
 
-def compile_plan(positions, tracks, groups, tod, speed=None, *, anchor_radius=None, keep_cells=False):
+def compile_plan(positions, tracks, groups, tod, speed=None, *, anchor_radius=None, keep_cells=False,
+                 heading_span=None, heading_slack=0, anchor_scope='all'):
     """Construct a reverse-compatible birth graph before seeing any seed.
 
     Track records are asserted distinct only by the caller. Birth may occur at
@@ -139,10 +147,16 @@ def compile_plan(positions, tracks, groups, tod, speed=None, *, anchor_radius=No
             raise ValueError('invalid positive track')
         first.append(min(o['sample'] for o in obs))
     anchors = None
+    if anchor_scope not in ('first', 'all'):
+        raise ValueError('invalid anchor scope')
     if anchor_radius is not None:
         if not math.isfinite(anchor_radius) or anchor_radius < 0:
             raise ValueError('invalid anchor radius')
-        anchors = [anchor_box(t, anchor_radius) for t in tracks]
+        anchors = [anchor_box(t, anchor_radius, anchor_scope) for t in tracks]
+    facing = None
+    if heading_span is not None:
+        from player.attempt_geometry import geometry, headings
+        facing = headings(layers, heading_span, heading_slack)
     guard_ids, guards = {}, []
     def intern(g):
         if g not in guard_ids:
@@ -168,14 +182,16 @@ def compile_plan(positions, tracks, groups, tod, speed=None, *, anchor_radius=No
             if child_of is not None and not succ:
                 continue
             h = cell['node']
-            candidates = list(nodes[h]['adj'])
-            if candidates and True in cell['self_candidate'] and h not in candidates:
-                candidates.append(h)
+            signature = None
+            if facing is not None:
+                signature, candidates = geometry(nodes, cell, facing[i], anchors)
+            else:
+                adj = list(nodes[h]['adj'])
+                if adj and True in cell['self_candidate'] and h not in adj:
+                    adj.append(h)
+                candidates = {n: spawn_region(nodes, cell, n) for n in adj if not nodes[n]['flags'] & 2}
             options = set()
-            for n in candidates:
-                if nodes[n]['flags'] & 2:
-                    continue
-                area = spawn_region(nodes, cell, n)
+            for n, area in candidates.items():
                 if area is None:
                     continue
                 for t, track in enumerate(tracks):
@@ -211,10 +227,12 @@ def compile_plan(positions, tracks, groups, tod, speed=None, *, anchor_radius=No
             before = before_cache[bkey]
             if not before:
                 continue
-            key = (tuple(sorted(options)), succ)
+            key = (tuple(sorted(options)), succ, signature)
             if key not in lookup:
                 lookup[key] = len(classes)
                 classes.append(dict(options=key[0], successors=succ, before=before))
+                if signature is not None:
+                    classes[-1]['geometry'] = signature
             k = lookup[key]
             if keep_cells:
                 classes[k].setdefault('members', []).append(j)
@@ -222,7 +240,9 @@ def compile_plan(positions, tracks, groups, tod, speed=None, *, anchor_radius=No
                 parent_classes.setdefault(p, set()).add(k)
         result[i] = classes
         child_of = parent_classes
-    return dict(format='rta-birth-relaxation-v1', certified=False,
+    return dict(format='rta-birth-relaxation-v1' if facing is None else 'rta-attempt-poses-v1',
+                certified=False, heading_span=heading_span, heading_slack=heading_slack,
+                anchor_scope=anchor_scope,
                 tracks=tracks, tod=tod, speed=speed, anchor_radius=anchor_radius,
                 guards=guards, layers=result,
                 first=first, source='sampled pose DAG; reverse birth predicates',
@@ -520,6 +540,11 @@ def main(argv=None):
     c.add_argument('--node-policy', choices=('free', 'hold'),
                    help='one birth per sample; hold reserves birth node through last sighting')
     c.add_argument('--state-budget', type=int, default=250000)
+    c.add_argument('--rom-attempts', type=int, metavar='N',
+                   help='ROM-only mode: at most N attempts per sampled pose, no unknown draws')
+    c.add_argument('--heading-span', type=int, help='heading from endpoint boxes +/- this many samples')
+    c.add_argument('--heading-slack', type=float, default=0, help='additional heading uncertainty in degrees')
+    c.add_argument('--anchor-scope', choices=('all', 'first'), default='all')
     w = sub.add_parser('witness')
     w.add_argument('plan', type=Path)
     w.add_argument('out', type=Path)
@@ -534,21 +559,39 @@ def main(argv=None):
     s.add_argument('--lo', type=int, default=0)
     s.add_argument('--hi', type=int, default=3000)
     s.add_argument('--cap', type=int, default=3000)
-    s.add_argument('--extra-budget', type=int, default=0)
+    s.add_argument('--extra-budget', type=int, help='unexplained draws (legacy plans only)')
+    s.add_argument('--max-y', type=int, help='maximum total draws (ROM attempt plans only)')
     a = p.parse_args(argv)
     def load(path):
         return json.loads(path.read_text(encoding='utf-8'))
+    import rom_attempts
+    import attempt_slide
     if a.mode == 'compile':
-        result = compile_plan(load(a.positions), load(a.tracks), read_groups(a.encfld, a.zone),
-                              a.tod, a.speed, anchor_radius=a.anchor_radius,
-                              keep_cells=bool(a.node_policy))
+        if a.rom_attempts is not None:
+            if not a.node_policy or a.heading_span is None:
+                p.error('--rom-attempts requires --node-policy and --heading-span')
+        elif a.heading_span is not None or a.heading_slack:
+            p.error('heading options require --rom-attempts')
+        positions, tracks = load(a.positions), load(a.tracks)
+        if a.rom_attempts is None and any(t.get('normal_moves') for t in tracks):
+            p.error('normal_moves requires --rom-attempts')
+        groups = read_groups(a.encfld, a.zone)
+        result = compile_plan(positions, tracks, groups, a.tod, a.speed, anchor_radius=a.anchor_radius,
+                              keep_cells=bool(a.node_policy), heading_span=a.heading_span,
+                              heading_slack=a.heading_slack, anchor_scope=a.anchor_scope)
         if a.node_policy:
-            result = compile_events(result, a.node_policy, a.state_budget)
+            if a.rom_attempts is not None:
+                result = rom_attempts.compile_attempts(result, positions['nodes'], groups, a.node_policy,
+                                                       a.rom_attempts, a.state_budget)
+            else:
+                result = compile_events(result, a.node_policy, a.state_budget)
             result['positions_sha256'] = hashlib.sha256(a.positions.read_bytes()).hexdigest()
-        print('classes', sum(map(len, result['layers'])), 'guards', len(result['guards']))
+        predicates = result['events'] if 'events' in result else result['guards']
+        print('classes', sum(map(len, result['layers'])), 'guards', len(predicates))
     elif a.mode == 'witness':
         plan = load(a.plan)
-        result = witness(plan, a.seed, a.z, a.y)
+        query = attempt_slide.witness if plan['format'] == rom_attempts.FORMAT else witness
+        result = query(plan, a.seed, a.z, a.y)
         if result is None:
             p.error('no support for this (Z,Y) in the supplied event plan')
         if a.positions:
@@ -556,8 +599,18 @@ def main(argv=None):
                 p.error('positions must be the exact file used at compile time')
             result['hero'] = pose_witness(plan, result['event_classes'], load(a.positions))
     else:
-        result = slide(load(a.plan), a.seed, a.lo, a.hi, a.cap, a.extra_budget)
-        print('exact Z', len(result['exact_Z']), 'bounded Z', result['bounded_Z_count'], 'relaxed Z', result['relaxed_Z_count'])
+        plan = load(a.plan)
+        if plan['format'] == rom_attempts.FORMAT:
+            if a.max_y is None or a.extra_budget is not None:
+                p.error('ROM attempts require --max-y, not --extra-budget')
+            result = attempt_slide.slide(plan, a.seed, a.lo, a.hi, a.cap, a.max_y)
+            print('bounded Z', result['bounded_Z_count'], 'bounded A', result['bounded_A_count'])
+        else:
+            if a.max_y is not None:
+                p.error('--max-y requires a ROM attempt plan')
+            result = slide(plan, a.seed, a.lo, a.hi, a.cap, a.extra_budget or 0)
+            print('exact Z', len(result['exact_Z']), 'bounded Z', result['bounded_Z_count'], 'relaxed Z', result['relaxed_Z_count'])
+        result['plan_sha256'] = hashlib.sha256(a.plan.read_bytes()).hexdigest()
     with a.out.open('x', encoding='utf-8') as f:
         json.dump(result, f, separators=(',', ':'))
 
