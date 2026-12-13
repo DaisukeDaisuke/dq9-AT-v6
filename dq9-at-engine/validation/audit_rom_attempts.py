@@ -91,6 +91,10 @@ def main():
         p.add_argument(name, type=Path)
     p.add_argument('--end', type=int, default=592)
     p.add_argument('--marker-margin', type=int, default=0)
+    p.add_argument('--marker-lag', type=int, default=0,
+                   help='offline sensitivity: use marker at frame i+lag for position i')
+    p.add_argument('--check-player', action='store_true',
+                   help='post-hoc only: compare sampled boxes to captured playerRaw')
     p.add_argument('--radius', type=float, default=2)
     p.add_argument('--anchor-scope', choices=('all', 'first'), default='all')
     p.add_argument('--complete-snapshots', action='store_true')
@@ -113,7 +117,9 @@ def main():
     if any(r['actors']['frame'] != 98800 + origin + stride*i for i, r in enumerate(samples)):
         raise ValueError('expected uninterrupted 98800 capture')
     nodes = read_nodes(args.path)
-    boxes = marker_boxes(json.loads(args.player.read_text()), args.end, 0, 819, 512, origin,
+    if args.marker_lag < 0:
+        p.error('marker lag must be nonnegative')
+    boxes = marker_boxes(json.loads(args.player.read_text()), args.end, args.marker_lag, 819, 512, origin,
                          marker_margin=args.marker_margin)
     layers = build(nodes, boxes[origin-1::stride], 512*stride)
     tracks = oracle_tracks(samples)
@@ -140,6 +146,14 @@ def main():
         changes.append([x for x in increments if x])
     route = [] if args.pin_path else None
     joint = audit_trace(plan, samples, list(tracks), 194290, changes, pin=route)
+    if args.check_player:
+        outside = []
+        for sample, box in zip(samples, boxes[origin-1::stride], strict=True):
+            actor = sample['actors']
+            xyz = [(v + 2**31) % 2**32 - 2**31 for v in actor['playerRaw']]
+            if any(not lo <= v <= hi for v, (lo, hi) in zip(xyz, box, strict=True)):
+                outside.append(actor['frame'])
+        joint['player_boxes'] = dict(samples=len(samples), outside_frames=outside)
     if args.interval_after is not None:
         from validation.audit_birth_interval import interval_support
         joint['interval'] = interval_support(plan, 194290, z, args.max_y, args.interval_after)
