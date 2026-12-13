@@ -19,6 +19,7 @@ python tests/persistent_view.py "$tmp/persistent"
 python tests/position_y_dag.py
 python tests/node_y_view.py
 python tests/player_domains.py
+python tests/rta_birth_relation.py
 python tests/pose_region_view.py
 python tests/reverse_query.py --rank
 python tests/boundary.py

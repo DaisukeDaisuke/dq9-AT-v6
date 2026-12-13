@@ -64,8 +64,14 @@ def node_at(nodes, raw):
                key=lambda i: sum(abs(a-b) for a,b in zip(xyz,nodes[i]["xyz"])))
 
 
-def marker_boxes(player, end, lag, height, max_step, entry_frame=1):
-    """Intersect Q12 marker rectangles and forward/backward speed envelopes."""
+def marker_boxes(player, end, lag, height, max_step, entry_frame=1, *, marker_margin=0):
+    """Intersect Q12 marker rectangles and movement envelopes.
+
+    Optional XZ uncertainty is applied to each marker before propagation,
+    never to the ROM entry anchor or the displacement bound.
+    """
+    if not isinstance(marker_margin, int) or marker_margin < 0:
+        raise ValueError('invalid Q12 marker margin')
     if max_step < 0 or not 1 <= entry_frame <= end <= len(player["positions"]):
         raise ValueError("bad horizon or displacement bound")
     entry = player.get("entry")
@@ -78,9 +84,9 @@ def marker_boxes(player, end, lag, height, max_step, entry_frame=1):
         j = i+lag
         if 0 <= j < source and str(j) in track:
             x,z = track[str(j)]
-            rects[i] = ((math.ceil(x[0]),math.floor(x[1])),
+            rects[i] = ((math.ceil(x[0])-marker_margin, math.floor(x[1])+marker_margin),
                         (height,height),
-                        (math.ceil(z[0]),math.floor(z[1])))
+                        (math.ceil(z[0])-marker_margin, math.floor(z[1])+marker_margin))
     anchor = tuple((int(v),int(v)) for v in entry["raw"])
     if anchor[1] != (height,height):
         raise ValueError("entry and height hypothesis differ")

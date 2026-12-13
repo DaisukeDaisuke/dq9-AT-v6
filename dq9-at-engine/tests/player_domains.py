@@ -30,4 +30,8 @@ assert translated_origin([((0,2),),((4,6),)],[(0,),(3,)])==((1,2),)
 assert translated_origin([((0,2),),((6,8),)],[(0,),(3,)]) is None
 fixture={"positions":[{}, {}, {}],"entry":{"raw":[0,0,0]},"chosen_track":{"1":[[0,0],[0,0]],"2":[[1,1],[0,0]]}}
 assert marker_boxes(fixture,3,1,0,3)[-1][0]==(-2,4)
+wider = marker_boxes(fixture,3,1,0,3,marker_margin=4)
+assert wider[0] == ((0,0),(0,0),(0,0))
+assert wider[1] == ((-3,3),(0,0),(-3,3))
+assert wider[2][0] == (-6,6)
 print("ROM node-cell DAG, Q12 guard boundaries, image cadence hypotheses: PASS")
