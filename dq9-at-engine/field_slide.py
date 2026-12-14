@@ -7,7 +7,6 @@ explicit-offset reference implementation.
 """
 from collections import defaultdict
 from dataclasses import dataclass, replace
-from functools import lru_cache
 
 from field import Field, Model, Monster, Unresolved
 from run import union
@@ -36,26 +35,44 @@ def merge(edges, boundary=None):
     return Support(union(e.mask for e in edges),tuple(edges),boundary)
 
 
+def _postorder(root, memo, dependencies):
+    """Visit only missing subproblems, without a Python frame per cut."""
+    stack = [(root,False)]
+    while stack:
+        key,ready = stack.pop()
+        if key in memo:
+            continue
+        if ready:
+            yield key
+        else:
+            stack.append((key,True))
+            stack.extend((child,False) for child in dependencies(key) if child not in memo)
+
+
 def constrain(node, born, allowed, memo):
     """Keep just the paths whose draw at 'born' satisfies allowed, not
     just their end bits. Two such paths can reconverge at the same AT.
     """
-    key = node,born,allowed
-    if key in memo:
-        return memo[key]
-    kept = []
-    for e in node.edges:
-        if e.birth is not None and e.birth.born==born:
-            parent = e.parent
-            mask = e.mask & (allowed << (e.width-e.birth.b))
-        else:
-            parent = constrain(e.parent,born,allowed,memo)
-            mask = e.mask & (parent.bits << e.width)
-        if mask:
-            kept.append(e if parent is e.parent and mask==e.mask else Edge(parent,mask,e.width,e.birth))
-    result = node if tuple(kept)==node.edges and node.edges else merge(kept,node.boundary)
-    memo[key] = result
-    return result
+    root = node,born,allowed
+    def dependencies(key):
+        for e in key[0].edges:
+            if e.birth is None or e.birth.born!=born:
+                yield e.parent,born,allowed
+
+    for key in _postorder(root,memo,dependencies):
+        n = key[0]
+        kept = []
+        for e in n.edges:
+            if e.birth is not None and e.birth.born==born:
+                parent = e.parent
+                mask = e.mask & (allowed << (e.width-e.birth.b))
+            else:
+                parent = memo[e.parent,born,allowed]
+                mask = e.mask & (parent.bits << e.width)
+            if mask:
+                kept.append(e if parent is e.parent and mask==e.mask else Edge(parent,mask,e.width,e.birth))
+        memo[key] = n if n.edges and tuple(kept)==n.edges else merge(kept,n.boundary)
+    return memo[root]
 
 
 def feedback(rows, *, entry=False):
@@ -82,26 +99,34 @@ def feedback(rows, *, entry=False):
 def read_offsets(node, births, *, include_entry=False):
     """Joint d=A-B on the SAME path; optionally prepend the entry age Y."""
     entry = object()
-    @lru_cache(None)
-    def visit(n, wanted):
+    root = node,(entry,)+births if include_entry else births
+    memo = {}
+    def dependencies(key):
+        n,wanted = key
+        if wanted:
+            for e in n.edges:
+                older = wanted if e.birth is None else tuple(b for b in wanted if b!=e.birth.born)
+                yield e.parent,older
+
+    for key in _postorder(root,memo,dependencies):
+        n,wanted = key
         if not wanted:
-            return {():n.bits}
+            memo[key] = {():n.bits}
+            continue
         if not n.edges and wanted==(entry,):
-            return {(0,):n.bits}
+            memo[key] = {(0,):n.bits}
+            continue
         out = defaultdict(int)
-        for e in n.edges:
+        for e,dep in zip(n.edges,dependencies(key)):
             born = e.birth.born if e.birth is not None else None
-            older = tuple(b for b in wanted if b!=born)
-            for offsets,bits in visit(e.parent,older).items():
+            for offsets,bits in memo[dep].items():
                 mask = (bits << e.width) & e.mask
                 if mask:
                     it = iter(offsets)
-                    key = tuple(e.width-e.birth.b if b==born else next(it)+e.width for b in wanted)
-                    out[key] |= mask
-        return dict(out)
-    result = visit(node,(entry,)+births if include_entry else births)
-    visit.cache_clear()
-    return result
+                    ages = tuple(e.width-e.birth.b if b==born else next(it)+e.width for b in wanted)
+                    out[ages] |= mask
+        memo[key] = dict(out)
+    return memo[root]
 
 
 def witness(node, current):
@@ -135,13 +160,22 @@ class Slide(Model):
             children = list(self.advance(f,node.bits,tick))
         except _NeedRead as request:
             a, = request.args
+            # A representative is local to this tick, NOT a sighting. Keep
+            # the union of equal rules on the original birth edge instead.
+            groups = {}
             for sp,weight in self.by_id[a.group]['entries']:
-                if not weight:
+                if weight:
+                    rule = self.rules.get(sp)
+                    rep,mask = groups.get(rule,(sp,0))
+                    groups[rule] = rep,mask | self.species[a.group,sp]
+            for sp,mask in groups.values():
+                valid = constrain(node,a.born,mask,memo)
+                if not valid.bits:
                     continue
-                valid = constrain(node,a.born,self.species[a.group,sp],memo)
-                if valid.bits:
-                    actors = tuple(replace(x,seen=sp) if x.born==a.born else x for x in f.actors)
-                    yield from self.transitions(replace(f,actors=actors),valid,tick,memo)
+                actors = tuple(replace(x,seen=sp) if x.born==a.born else x for x in f.actors)
+                for child,edge in self.transitions(replace(f,actors=actors),valid,tick,memo):
+                    actors = tuple(replace(x,seen=0) if x.born==a.born else x for x in child.actors)
+                    yield replace(child,actors=actors),edge
             return
         for child,mask in children:
             born = next((a for a in child.actors if a.b),None)

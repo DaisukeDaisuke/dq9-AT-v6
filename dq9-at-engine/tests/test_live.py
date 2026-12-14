@@ -141,6 +141,44 @@ class LiveTests(unittest.TestCase):
                 self.assertEqual(previous['A']+previous['gap'],row['Z'])
                 self.assertEqual(row['births'][0]['B'],row['matched'][0]['B'])
 
+    def test_marker_only_prunes_last_cut_without_advancing_it(self):
+        from live import Online,arrival
+        from player.movement import Motion
+        from tests.test_field import GROUP12,NODES,P,Q,RULES
+
+        class Straight:
+            table = [(0,Q)]*4096
+            step = Motion.step
+            def bearing(self,x,z):
+                return 0
+
+        group = dict(id=30,entries=[(31,5),(108,5),(83,5),(3,1)],delay=3,tod=2)
+        plans = [('probe',[(33,(42*Q,Q,-13*Q),(-Q,0,0))]*150)]
+        spec = dict(start='F06',phases=[0,1],homes=['global'],start_ms=dict(F06=[967]),
+                    profiles=[dict(true_ms=33,ticks=2)],marker_margin=0,foot_margin=2500,
+                    sweep=dict(phases=[dict(sweep=30,index=0,seconds=59.88)],full={'1':False}))
+        cfg = dict(entry_window=[32,32],seed=1,draw_budget=500,tod=1,branch_budget=32,
+                   clocked=spec,to_shrine=[0])
+        for end,z,pending in [(8,960,0),(12,2386,2)]:
+            s = Online({20006:(NODES,[GROUP12]),7402:(NODES,[group])},cfg,RULES,
+                       motion=Straight(),entries={'F06':dict(xyz=P,yaw_signed=0)},profiles={1:(30,1,4)})
+            for i in range(9):
+                s.clocked.cue(i/60,0)
+                if i%4==0:
+                    obj = dict(samples=2,species=57,foot=[60,145],track=1)
+                    s.observe('F06',i/60,None,[obj] if i==8 else [])
+            self.assertEqual(s.bits,(1<<34)|(1<<36))
+            self.assertEqual(arrival(s,plans)['status'],'no_common_first_birth')
+            for i in range(9,end+1):
+                s.clocked.cue(i/60,0)
+            marker = [(P[0]-10,P[0]+10),(P[2]+z-10,P[2]+z+10)]
+            self.assertIsNone(s.observe('F06',end/60,marker,[]))
+            lane, = s.clocked.lanes
+            self.assertEqual(s.parents,{0:lane.rows})
+            self.assertEqual((s.bits,s.last,len(lane.walk.pending)),(1<<34,8/60,pending))
+            result = arrival(s,plans)
+            self.assertEqual((result['status'],result['trials'][0]['worst_ms']),('conditional',3003))
+
     def test_no_invented_shrine_at(self):
         from live import Online,arrival
         config = dict(entry_window=[10,13],seed='0x32741',draw_budget=64,offsets=[[0,0]])

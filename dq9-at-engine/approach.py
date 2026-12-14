@@ -154,9 +154,18 @@ class Approach:
                     walk.step(pts,target,lambda dt:self.scan(lane.sweep,dt),shared)
             self.sample += 1
         if marker and self.sample and not self.ended:
+            before = len(self.lanes)
             self.lanes = [lane for lane in self.lanes if lane.walk.inside(marker,self.cfg['marker_margin'])]
             if not self.lanes:
                 raise Unresolved('marker_path_conflict')
+            if len(self.lanes) != before and self.session.parents:
+                self.sync_support()
+
+    def sync_support(self):
+        # Reproject the last SOLVED cut. Marker-only evidence can reject a
+        # lane without advancing the AT cursor or consuming pending ticks.
+        self.session.parents = {i:lane.rows for i,lane in enumerate(self.lanes)}
+        self.session.bits = union(n.bits for lane in self.lanes for n in lane.rows.values())
 
     def solve(self, sightings):
         s = self.session
@@ -189,8 +198,7 @@ class Approach:
         self.lanes = kept
         for lane in kept:
             lane.walk.pending.clear()
-        s.parents = {i:lane.rows for i,lane in enumerate(kept)}
-        s.bits = union(n.bits for lane in kept for n in lane.rows.values())
+        self.sync_support()
 
     def witness(self, current, sightings):
         for lane in self.lanes:

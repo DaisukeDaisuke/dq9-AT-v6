@@ -11,6 +11,7 @@ from math import isqrt
 
 from player.attempt_geometry import div, mul
 from player.node_domains import Q, node_at
+from player.movement import TAU
 from rta_birth_relation import eligible_groups, scaled_range
 from shrine import opportunity, species_mask
 
@@ -37,6 +38,13 @@ def unit(v):
         return (0,0,0)
     factor = ((1 << 56)//sq)*isqrt(sq << 2)
     return tuple((factor*x+(1 << 44)) >> 45 for x in v)
+
+
+def forward_q12(v, facing, distance):
+    # JPN 02079238: round the inner product BEFORE dividing by length.
+    # Nonpositive projections cannot pass the strict positive threshold.
+    projection = dot(v,facing)
+    return div(projection,distance) if distance and projection > 0 else 0
 
 
 def along(p, direction, d):
@@ -198,6 +206,10 @@ class Model:
             if support:
                 yield n,support
 
+    def target_facing(self, angle):
+        si,co = self.motion.table[(angle << 12)//TAU]
+        return int(si),0,int(co)
+
     def generation(self, f, bits, t):
         if not t.generate:
             yield f,bits
@@ -234,7 +246,8 @@ class Model:
                 slot = next((i for i,a in enumerate(f.actors) if i!=a.slot),len(f.actors))
                 facing = unit(sub(t.xyz,pos))
                 yaw = self.motion.bearing(facing[0],facing[2]) if self.motion else 0
-                actor = Monster(n,n,g['id'],y+2,t.pts,pos,unit(horizontal(facing)),
+                forward = self.target_facing(yaw) if self.motion else unit(horizontal(facing))
+                actor = Monster(n,n,g['id'],y+2,t.pts,pos,forward,
                                 since=f.ms,slot=slot,yaw=yaw)
                 actors = f.actors[:slot]+(actor,)+f.actors[slot:]
                 yield replace(f,clock=0,y=y+2,actors=actors),drawn
@@ -314,7 +327,7 @@ class Model:
                 turn = 0x97 if a.state==4 else 0x328
                 yaw,dx,dz = self.motion.travel(a.yaw,target,a.speed,turn,t.ticks)
                 x,y,z = a.pos
-                a = replace(a,pos=(x+dx,y,z+dz),yaw=yaw,facing=unit(horizontal(facing)))
+                a = replace(a,pos=(x+dx,y,z+dz),yaw=yaw,facing=self.target_facing(target))
             else:  # synthetic point tests without the ROM angle tables
                 facing = unit(horizontal(facing))
                 a = replace(a,pos=along(a.pos,facing,a.speed*t.ticks),facing=facing)
@@ -345,7 +358,7 @@ class Model:
             yield a,0,bits
             return
         for rule,support in self.behaviours(a,f.y,bits):
-            if detect and rule.notices(f.ms-a.awake,distance,dot(unit(v),a.facing),state=a.state):
+            if detect and rule.notices(f.ms-a.awake,distance,forward_q12(v,a.facing,distance),state=a.state):
                 yield replace(a,state=10,since=f.ms,goal=t.xyz,speed=0),0,support
             elif walk:
                 yield from self.normal(a,f,support,rule)

@@ -92,7 +92,11 @@ class Sweep:
         i = self.index
         if not 0 <= self.window_start <= self.sweep or self.sweep > max(30,self.window_start+29):
             raise ValueError('later pickup history unresolved')
-        if i >= 98:
+        if i >= 98 and self.sweep % 60:
+            # 0208ea10 sets period 2*30. 0208ec78 decrements these two
+            # counters even when full; no direct draw between due passes.
+            draws = (0,)
+        elif i >= 98:
             if special is None:
                 raise ValueError('explicit special-slot draw alternatives required')
             draws = tuple(entry_draws(special))

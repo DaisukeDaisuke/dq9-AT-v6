@@ -1,6 +1,6 @@
 # ふういんのほこらのメタルスライム初回出現 PoC
 
-**[屋外の占有・抽選を入口まで逆拘束する推論と検証](docs/60-entry-slide.md)**。`route_floor.py --scenario-out` はこの経路を生成する。[57章](docs/57-clocked-approach.md)のF06継続観測での矛盾を修正。4734.933秒の現在ATは条件付き220件で、広間への総消費と最速操作は未解決。52・55章の比較用には `--legacy` を追加する。
+**[屋外の占有・抽選を入口まで逆拘束する推論と検証](docs/60-entry-slide.md)**。`route_floor.py --scenario-out` はこの経路を生成する。[57章](docs/57-clocked-approach.md)のF06継続観測での矛盾を修正。[レビュー修正と特殊枠の周期反映後](docs/62-review-fixes.md)、4734.933秒の現在ATは条件付き186件。[通常採取の履歴](docs/61-pickup-history.md)・広間への総消費・最速操作は未解決。52・55章の比較用には `--legacy` を追加する。
 
 **[ウォルロ地方初進入からの連続AT下限・直前への引継ぎ](docs/52-route-floor.md)**。`route_floor.py` は目視で確認した通常出生の必要条件を使う。初進入時の上限と後半の仮定を区別する。
 

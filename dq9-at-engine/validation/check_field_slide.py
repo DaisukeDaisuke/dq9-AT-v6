@@ -22,8 +22,8 @@ from rom.rom_assets import Assets
 from run import resources
 
 
-def expand(rows, model):
-    """Restore entry-relative read positions; erase ONLY validated pins."""
+def expand(rows):
+    """Restore entry-relative reads without erasing leaked species pins."""
     result = defaultdict(int)
     for f,node in rows.items():
         births = tuple(a.born for a in f.actors)
@@ -31,9 +31,7 @@ def expand(rows, model):
             actors = []
             for a,d in zip(f.actors,ages):
                 if a.seen and not a.tracks:
-                    if mask & ~(model.species[a.group,a.seen]<<d):
-                        raise AssertionError('invalid implicit behaviour read')
-                    a = replace(a,seen=0)
+                    raise AssertionError('behaviour pinned an unobserved species')
                 actors.append(replace(a,b=y-d))
             result[replace(f,y=y,actors=tuple(actors))] |= mask
     return dict(result)
@@ -49,8 +47,8 @@ class CheckedSlide(Slide):
 
     def join(self, parents, ticks, xyz, sightings):
         rows,prior = super().join(parents,ticks,xyz,sightings)
-        expected,_ = self.explicit.join(expand(parents,self),ticks,xyz,sightings)
-        if expected!=expand(rows,self):
+        expected,_ = self.explicit.join(expand(parents),ticks,xyz,sightings)
+        if expected!=expand(rows):
             raise AssertionError(('joint Y/B/AT mismatch',ticks[-1].pts if ticks else None,sightings))
         CheckedSlide.checks += 1
         return rows,prior

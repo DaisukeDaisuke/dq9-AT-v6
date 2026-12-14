@@ -24,8 +24,12 @@ class Consumers(unittest.TestCase):
             schedule.index = 1
             self.assertEqual(schedule.tick(33,full=full),expected)
         schedule.index = 98
+        for _ in range(2):
+            self.assertEqual(schedule.tick(33,special=[0,1]),(0,))
+        due = Sweep({},sweep=60,index=98,window_start=60)
         with self.assertRaises(ValueError):
-            schedule.tick(33)
+            due.tick(33)
+        self.assertEqual(due.tick(33,special=[0,1]),(0,1))
         self.assertEqual(between([(1,(2,)),(2,(0,2)),(3,(2,))],1,3),(2,4))
 
     def test_order(self):
