@@ -97,6 +97,50 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(s.observe('F06',3.04,marker,[])['status'],'interrupted_input')
         self.assertEqual(arrival(s,[])['status'],'unresolved_observations')
 
+    def test_only_a_broken_ray_can_change_local_offset(self):
+        from live import Online
+        from tests.test_field import GROUP12,NODES,P,Q,RULES
+
+        class Still:
+            table = [(0,Q)]*4096
+            def step(self,state,goal,ticks):
+                return state
+            def bearing(self,x,z):
+                return 0
+
+        maps = {n:(NODES,[GROUP12]) for n in (20005,20006)}
+        spec = dict(phases=[0],homes=['global'],yaw_offsets=[0,72],cue_offsets=[-36,36],
+                    start_ms=dict(F05=[0],F06=[950]),profiles=[dict(true_ms=50,ticks=2)],
+                    marker_margin=0,continuations='active',
+                    sweep=dict(phases=[dict(sweep=29,index=0,seconds=0)]))
+        cfg = dict(entry_window=[9,20],seed=1,draw_budget=64,tod=1,branch_budget=32,
+                   gaps={'F05>F06':[0,2]},clocked=spec)
+        entries = {name:dict(xyz=P,yaw_signed=0) for name in ('F05','F06')}
+        for broken in (False,True):
+            s = Online(maps,cfg,RULES,motion=Still(),entries=entries,profiles={})
+            c = s.clocked
+            c.cue(0,0)
+            s.observe('F05',0,None,[])
+            c.lanes = [l for l in c.lanes if l.walk.path.yaw_offset==72 and l.walk.path.cue_offset==36]
+            if broken:
+                c.cue(1,None)
+                s.observe('dark',1,None,[])
+            c.cue(2,0)
+            obj = dict(samples=2,species=56,foot=[60,145],track=7,new_configuration=True)
+            result = s.observe('F06',2,None,[obj])
+            self.assertEqual(result['cue_offsets'],[-36,36] if broken else [36])
+            self.assertEqual({l.walk.path.yaw_offset for l in c.lanes},{72})
+            # Restrict through the gap to the SAME F05 path and width.
+            for l in c.lanes:
+                self.assertEqual(l.entry_bits,sum(1<<z for z in result['entry_values']))
+                for path,mask,width in l.sources:
+                    self.assertEqual(path.cue_offset,36)
+                    self.assertEqual(mask,(l.entry_bits>>width)&sum(1<<i for i in range(9,21)))
+            for row in result['witnesses']:
+                previous = row['previous_field']
+                self.assertEqual(previous['A']+previous['gap'],row['Z'])
+                self.assertEqual(row['births'][0]['B'],row['matched'][0]['B'])
+
     def test_no_invented_shrine_at(self):
         from live import Online,arrival
         config = dict(entry_window=[10,13],seed='0x32741',draw_budget=64,offsets=[[0,0]])

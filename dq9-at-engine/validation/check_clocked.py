@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from consumers import ordinary_profiles
+from field_slide import read_offsets
 from live import Online, relative_box
 from monster_match import frames
 from player.approach import direction, route
@@ -15,7 +16,12 @@ from shrine import numbers
 
 
 def snapshot(session):
-    return [(l.walk.path,l.walk.index,l.walk.xyz,l.walk.home,l.sweep,l.rows)
+    # Graph identity and the number of zero-width cut markers can differ.
+    # Compare the actual joint (Y, d1, ..., dn) -> A relation instead.
+    def relation(lane):
+        return {f:read_offsets(node,tuple(a.born for a in f.actors),include_entry=True)
+                for f,node in lane.rows.items()}
+    return [(l.walk.path,l.walk.index,l.walk.xyz,l.walk.home,l.sweep,relation(l))
             for l in session.clocked.lanes]
 
 
@@ -40,9 +46,12 @@ def stationarity(session, objects):
               '(phase,Z,dZ,x miss,z miss)',sorted(errors))
 
 
-def audit(rom, video, config, records):
-    # Compare the nine configuration cuts, then test additional evidence.
+def audit(rom, video, config, records, offline_budget=None):
+    # Nine configurations omit the active continuations, so even the
+    # unsplit control can need more space than the live inference.
     config = dict(config,clocked=dict(config['clocked'],continuations=False))
+    if offline_budget is not None:
+        config['branch_budget'] = offline_budget
     assets = Assets(rom)
     maps = resources(rom,[20005,20006,7402])
     rules = load_behaviours(rom)
@@ -85,7 +94,7 @@ def audit(rom, video, config, records):
         a,b = [s.observe(name,now,record['player_xz'],record['objects']) for s in (normal,split)]
         if a or b:
             if not a or not b or a['status']!='conditional' or b['status']!='conditional':
-                raise ValueError((now,a,b))
+                raise ValueError((now,a and a['status'],b and b['status']))
             if normal.bits!=split.bits or snapshot(normal)!=snapshot(split):
                 raise AssertionError(f'changed physical support at {now}')
             checks += 1
@@ -101,17 +110,21 @@ def audit(rom, video, config, records):
     if not checks or not cuts:
         raise AssertionError('no clocked evidence to compare')
     print('equal cuts',checks,'extra boundaries',cuts)
-    print('surviving paths',sorted({(l.walk.path.yaw_offset,l.walk.path.phase,l.walk.path.start_ms,
-                                     l.walk.path.profile,l.sweep.window_start) for l in normal.clocked.lanes}))
-    print('active leases',sorted({tuple((normal.clocked.model.nodes[a.birth]['id'],
-                                         normal.clocked.model.nodes[a.held]['id'],a.b,a.born)
-                                        for a in f.actors) for l in normal.clocked.lanes for f in l.rows})[:2])
+    print('surviving paths',sorted({(l.walk.path.yaw_offset,l.walk.path.cue_offset,l.walk.path.phase,
+                                     l.walk.path.start_ms,l.walk.path.profile,l.sweep.window_start)
+                                    for l in normal.clocked.lanes}))
+    print('active leases (birth, held, pts)',sorted({tuple((normal.clocked.model.nodes[a.birth]['id'],
+                                                           normal.clocked.model.nodes[a.held]['id'],a.born)
+                                                          for a in f.actors)
+                                                   for l in normal.clocked.lanes for f in l.rows})[:2])
 
 
 if __name__=='__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ('rom','video','scenario','records'):
         parser.add_argument(key,type=Path)
+    parser.add_argument('--offline-budget',type=int,help='limit for both nine-configuration replays')
     args = parser.parse_args()
     with args.records.open() as stream:
-        audit(args.rom,args.video,json.loads(args.scenario.read_text()),list(map(json.loads,stream)))
+        audit(args.rom,args.video,json.loads(args.scenario.read_text()),list(map(json.loads,stream)),
+              args.offline_budget)

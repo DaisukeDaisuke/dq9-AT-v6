@@ -4,7 +4,8 @@ from dataclasses import asdict, dataclass, replace
 from itertools import product
 
 from consumers import Sweep, entry_draws
-from field import Field, Model, Sight, Unresolved
+from field import Field, Sight, Unresolved
+from field_slide import Slide, Support, feedback, read_offsets, witness as trace_witness
 from player.approach import Path, Walk
 from run import union
 from shrine import numbers
@@ -15,6 +16,18 @@ class Lane:
     walk: Walk
     sweep: Sweep
     rows: dict
+    sources: tuple = ()       # (previous path, AT mask before gap, gap width)
+    entry_bits: int = 0
+
+
+@dataclass
+class Seed:
+    sweep: Sweep
+    bits: int
+    rule: str
+    bias: int
+    offsets: tuple
+    sources: tuple = ()
 
 
 class Approach:
@@ -30,10 +43,13 @@ class Approach:
         self.first = {}
         self.sample = 0
         self.ended = False
+        self.cue_lost = False
         self.feedback = []
 
     def cue(self, pts, target):
         # Capture before the 15 Hz enemy matcher subsamples the 60 Hz video.
+        if self.sample and target is None:
+            self.cue_lost = True
         if len(self.cues)==self.cues.maxlen:
             self.overflow = True
         self.cues.append((pts,target))
@@ -48,12 +64,14 @@ class Approach:
 
     def seeds(self, name):
         s = self.session
+        residuals = tuple(self.cfg.get('cue_offsets',[0]))
         if s.zone is None:
             if name != self.cfg.get('start','F05'):
                 raise Unresolved('unidentified_entry')
             for phase,rule,bias in product(self.cfg['sweep']['phases'],self.cfg['homes'],
                                            self.cfg.get('yaw_offsets',[0])):
-                yield Sweep(self.profiles,window_start=phase['sweep'],**phase),s.bits,rule,bias
+                clock = Sweep(self.profiles,window_start=phase['sweep'],**phase)
+                yield Seed(clock,s.bits,rule,bias,residuals)
             return
         if (s.zone,name)!=('F05','F06'):
             raise Unresolved('unidentified_entry')
@@ -63,19 +81,27 @@ class Approach:
         # Consume pending active updates before cutting the field. The gap is
         # from the END of this run, not from the last new enemy sighting.
         self.solve([])
-        seeds = defaultdict(int)
+        seeds = defaultdict(lambda:defaultdict(int))
         for lane in self.lanes:
             clock = lane.sweep
-            bits = union(lane.rows.values())
+            bits = union(n.bits for n in lane.rows.values())
+            widths = set(entry_draws(gap))
             for dt in self.cfg.get('gap_scan_ms',[]):
-                bits = union(self.model.shift(bits,d) for d in self.scan(clock,dt))
+                draws = self.scan(clock,dt)
+                widths = {w+d for w in widths for d in draws}
             phase = clock.seconds,clock.index,clock.sweep,clock.window_start
             path = lane.walk.path
             # Reset leases, not the player class or camera/input calibration.
-            key = phase,path.home_rule,path.yaw_offset
-            seeds[key] |= union(self.model.shift(bits,d) for d in entry_draws(gap))
-        for (phase,rule,bias),bits in seeds.items():
-            yield Sweep(self.profiles,*phase),bits,rule,bias
+            # Only a break in the measured ray permits a new measurement
+            # residual. A change of map alone need not break the input.
+            offsets = residuals if self.cue_lost else (path.cue_offset,)
+            key = phase,path.home_rule,path.yaw_offset,offsets
+            for d in widths:
+                seeds[key][path,d] |= bits
+        for (phase,rule,bias,offsets),parents in seeds.items():
+            sources = tuple((path,bits,d) for (path,d),bits in parents.items())
+            bits = union(self.model.shift(b,d) for _,b,d in sources)
+            yield Seed(Sweep(self.profiles,*phase),bits,rule,bias,offsets,sources)
 
     def enter(self, name, now):
         s = self.session
@@ -84,21 +110,26 @@ class Approach:
         s.last = now
         self.sample = 0
         self.ended = False
+        self.cue_lost = False
         self.first.clear()
         self.lanes = []
-        self.model = Model(s.tape,*s.maps[20000+int(name[1:])],s.rules,
+        self.model = Slide(s.tape,*s.maps[20000+int(name[1:])],s.rules,
                            high=self.cfg.get('high',False),budget=s.config['branch_budget'],motion=self.motion)
         c = self.cfg
-        for (sweep,bits,rule,bias),phase,ms,k in product(seeds,c['phases'],c['start_ms'][name],
-                                                        range(len(c['profiles']))):
+        roots = {}
+        starts = ((seed,r) for seed in seeds for r in seed.offsets)
+        for (seed,residual),phase,ms,k in product(starts,c['phases'],c['start_ms'][name],
+                                                   range(len(c['profiles']))):
             if not 0<=phase<2 or ms>=1000:
                 raise ValueError('phase or pre-run clock outside empty-prefix model')
-            path = Path(phase,rule,ms,k,bias)
+            path = Path(phase,seed.rule,ms,k,seed.bias,residual)
             walk = Walk(self.motion,self.entries[name],self.model.nodes,path,c['profiles'][k],s.config['tod'])
-            self.lanes.append(Lane(walk,replace(sweep),{Field(clock=max(0,ms)):bits}))
+            root = roots.setdefault(seed.bits,Support(seed.bits))
+            self.lanes.append(Lane(walk,replace(seed.sweep),{Field(clock=max(0,ms)):root},
+                                   seed.sources,seed.bits))
         if not self.lanes or len(self.lanes)>s.config['branch_budget']:
             raise Unresolved('branch_budget')
-        s.bits = union(bits for _,bits,_,_ in seeds)
+        s.bits = union(seed.bits for seed in seeds)
         s.parents = {}
 
     def consume(self, now, marker):
@@ -116,10 +147,11 @@ class Approach:
             if self.sample and abs(pts-self.prev_pts-1/60)>.003:
                 raise Unresolved('capture_cadence')
             self.prev_pts = pts
+            shared = {}
             for lane in self.lanes:
                 walk = lane.walk
                 if self.sample%2 == walk.path.phase:
-                    walk.step(pts,target,lambda dt:self.scan(lane.sweep,dt))
+                    walk.step(pts,target,lambda dt:self.scan(lane.sweep,dt),shared)
             self.sample += 1
         if marker and self.sample and not self.ended:
             self.lanes = [lane for lane in self.lanes if lane.walk.inside(marker,self.cfg['marker_margin'])]
@@ -128,7 +160,7 @@ class Approach:
 
     def solve(self, sightings):
         s = self.session
-        kept,feedback = [],[]
+        kept,prior_cuts = [],[]
         count = 0
         cache = {}
         for lane in self.lanes:
@@ -137,33 +169,46 @@ class Approach:
             # join, but retain distinct sweep phases for the next interval.
             key = frozenset(lane.rows.items()),tuple(walk.pending),walk.xyz
             if key not in cache:
-                cache[key] = self.model.join(lane.rows,walk.pending,walk.xyz,sightings)
-            rows,prior = cache[key]
+                rows,prior = self.model.join(lane.rows,walk.pending,walk.xyz,sightings)
+                cache[key] = rows,prior,union(feedback(rows,entry=True).values())
+            rows,prior,entry = cache[key]
             if not rows:
                 continue
             count += len(rows)
             if count>s.config['branch_budget']:
                 raise Unresolved('branch_budget')
-            feedback.append((walk.path,prior))
-            kept.append(Lane(walk,lane.sweep,rows))
+            prior_cuts.append((walk.path,prior))
+            # Propagate through the gap on this sweep/path and width only.
+            sources = tuple((p,b & (entry>>w),w) for p,b,w in lane.sources if b & (entry>>w))
+            if lane.sources and not sources:
+                raise AssertionError('missing map predecessor')
+            kept.append(Lane(walk,lane.sweep,rows,sources,entry))
         if not kept:
             raise Unresolved('no_match_under_assumptions')
-        self.feedback = feedback
+        self.feedback = prior_cuts
         self.lanes = kept
         for lane in kept:
             lane.walk.pending.clear()
         s.parents = {i:lane.rows for i,lane in enumerate(kept)}
-        s.bits = union(bits for lane in kept for bits in lane.rows.values())
+        s.bits = union(n.bits for lane in kept for n in lane.rows.values())
 
     def witness(self, current, sightings):
         for lane in self.lanes:
-            for f,mask in lane.rows.items():
-                if mask & (1<<current):
-                    z = current-f.y
+            for f,node in lane.rows.items():
+                if node.bits & (1<<current):
+                    z,births = trace_witness(node,current)
+                    reads = {a.born:b for a,b in births}
+                    source = None
+                    if lane.sources:
+                        path,d = next((p,w) for p,b,w in lane.sources if z>=w and b & (1<<(z-w)))
+                        source = dict(path=asdict(path),A=z-d,gap=d)
                     def actor(a):
                         return dict(birth=self.model.nodes[a.birth]['id'],held=self.model.nodes[a.held]['id'],
-                                    born=a.born,group=a.group,B=z+a.b,d=f.y-a.b)
-                    return dict(A=current,Z=z,Y=f.y,clock=f.clock,path=asdict(lane.walk.path),
+                                    born=a.born,group=a.group,B=reads[a.born],d=current-reads[a.born])
+                    return dict(A=current,Z=z,Y=current-z,clock=f.clock,path=asdict(lane.walk.path),
+                                previous_field=source,
+                                births=[dict(node=self.model.nodes[a.birth]['id'],born=a.born,B=b,
+                                             xyz=a.pos) for a,b in births],
                                 xyz=lane.walk.xyz,home=self.model.nodes[lane.walk.home]['id'],
                                 sweep=lane.sweep.sweep,index=lane.sweep.index,
                                 matched=[actor(next(a for a in f.actors if o.track in a.tracks))
@@ -174,17 +219,25 @@ class Approach:
         """Group jointly supported B and current A by d. Never multiply marginals."""
         s = self.session
         joint = defaultdict(int)
+        visited = set()
         for lane in self.lanes:
-            for f,mask in lane.rows.items():
-                offsets = tuple(f.y-next(a.b for a in f.actors if obs.track in a.tracks)
-                                for obs in sightings)
-                joint[offsets] |= mask
+            for f,node in lane.rows.items():
+                births = tuple(next(a.born for a in f.actors if obs.track in a.tracks)
+                               for obs in sightings)
+                if (node,births) not in visited:
+                    visited.add((node,births))
+                    for offsets,mask in read_offsets(node,births).items():
+                        joint[offsets] |= mask
+        entry_bits = union(lane.entry_bits for lane in self.lanes)
         extrema = sorted({next(numbers(s.bits)),s.bits.bit_length()-1})
         return dict(status='conditional',count=s.bits.bit_count(),
                     witnesses=[self.witness(a,sightings) for a in extrema],
                     current=list(numbers(s.bits)) if s.bits.bit_count()<=32 else None,
                     paths=len(self.lanes),branches=sum(len(lane.rows) for lane in self.lanes),
                     previous_supported=union(b for _,old in self.feedback for b in old.values()).bit_count(),
+                    entry_supported=entry_bits.bit_count(),
+                    entry_values=list(numbers(entry_bits)) if entry_bits.bit_count()<=32 else None,
+                    cue_offsets=sorted({l.walk.path.cue_offset for l in self.lanes}),
                     tracks=[o.track for o in sightings],
                     reads=[dict(d=offsets,count=bits.bit_count(),current_hex=hex(bits))
                            for offsets,bits in sorted(joint.items())],

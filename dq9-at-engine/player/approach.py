@@ -61,7 +61,8 @@ class Path:
     home_rule: str
     start_ms: int
     profile: int
-    yaw_offset: int = 0
+    yaw_offset: int = 0       # shared camera calibration
+    cue_offset: int = 0       # residual for one continuous arrow observation
 
 
 class Walk:
@@ -79,17 +80,27 @@ class Walk:
     def xyz(self):
         return self.state.x,self.height,self.state.z
 
-    def step(self, pts, goal, scan):
+    def step(self, pts, goal, scan, shared=None):
         # Changes are indexed by physical update, not by observation number.
         cfg = self.profile
         change = cfg.get('changes',{}).get(str(self.index),{})
         dt = change.get('true_ms',cfg['true_ms'])
         effective = change.get('effective_ms',cfg.get('effective_ms',dt))
         ticks = change.get('ticks',cfg['ticks'])
-        self.state = self.motion.step(self.state,(goal+self.path.yaw_offset)%TAU,ticks)
+        target = (goal+self.path.yaw_offset+self.path.cue_offset)%TAU
+        # One video sample in one map. Timers and RNG do not affect free
+        # movement; the old pose, held node and this actual tick count do.
+        old = self.state
+        key = (old.x,old.z,old.yaw,old.speed,self.height,self.home,self.path.home_rule,target,ticks)
+        if shared is not None and key in shared:
+            self.state,self.home,si,co = shared[key]
+        else:
+            self.state = self.motion.step(old,target,ticks)
+            self.home = holds(self.nodes,self.xyz,self.home,self.path.home_rule)
+            si,co = map(int,self.motion.table[(self.state.yaw<<12)//TAU])
+            if shared is not None:
+                shared[key] = self.state,self.home,si,co
         xyz = self.xyz
-        self.home = holds(self.nodes,xyz,self.home,self.path.home_rule)
-        si,co = map(int,self.motion.table[(self.state.yaw<<12)//TAU])
         enabled = self.elapsed >= -self.path.start_ms
         self.pending.append(Tick(pts,xyz,(si,0,co),self.home,change.get('tod',self.tod),
                                  dt,effective,ticks,scan(effective) if change.get('scan',True) else (0,),

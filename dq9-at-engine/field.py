@@ -385,7 +385,7 @@ class Model:
                             raise Unresolved('branch_budget')
                 yield from pending
 
-    def match(self, f, bits, xyz, sightings, reach=0):
+    def match(self, f, bits, xyz, sightings, reach=0, *, geometry_only=False):
         """Injective right boundary. Track continuity is independent of leases."""
         def bind(i, used, actors, support):
             if i==len(sightings):
@@ -403,19 +403,15 @@ class Model:
                 x,_,z = sub(a.pos,xyz)
                 if not (x0-reach<=x<=x1+reach and z0-reach<=z<=z1+reach):
                     continue
-                valid = support & (self.species.get((a.group,s.species),0) << (f.y-a.b))
+                valid = support if geometry_only else support & (self.species.get((a.group,s.species),0) << (f.y-a.b))
                 if valid:
                     tracks = a.tracks if s.track in a.tracks else a.tracks+(s.track,)
                     actor = replace(a,seen=s.species,tracks=tracks)
                     yield from bind(i+1,used|{j},actors[:j]+(actor,)+actors[j+1:],valid)
         yield from bind(0,set(),f.actors,bits)
 
-    def join(self, parents, ticks, xyz, sightings):
-        """Return end support and the exact subset of the previous cut supporting it.
-
-        Sparse, guarded incoming edges. The same right-hand bit must survive
-        every reverse shift. Differing widths are never added independently.
-        """
+    @staticmethod
+    def deadlines(ticks, sightings):
         # Send the right-hand demands to their latest possible birth cuts
         # BEFORE growing occupancy support. Beyond each deadline an actor
         # must already exist; it can still travel, but not change its B.
@@ -426,6 +422,11 @@ class Model:
             reach += 450*t.ticks if t.move else 0
             if any(s.first<t.pts and (not i or ticks[i-1].pts<=s.first) for s in sightings):
                 deadlines[i] = ([s for s in sightings if s.first<t.pts],reach)
+        return deadlines
+
+    def join(self, parents, ticks, xyz, sightings):
+        """Explicit offsets: end support and the exact supported previous cut."""
+        deadlines = self.deadlines(ticks,sightings)
         rows = parents
         layers = []
         for i,t in enumerate(ticks):
