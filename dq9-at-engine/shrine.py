@@ -61,6 +61,8 @@ class Opportunity:
     ranked: tuple
     tod: int
     optional: bool = True
+    positions: tuple = ()
+    time: float = 0.
 
     def select(self, occupied):
         for n in self.ranked:
@@ -69,7 +71,7 @@ class Opportunity:
         return tuple(n for n in self.candidates if n not in occupied), True
 
 
-def opportunity(nodes, xyz, facing, tod, optional=True):
+def opportunity(nodes, xyz, facing, tod, optional=True, *, time=None):
     """Q12 pose, 0x1200 home rule. Only selection, not a claim of successful birth."""
     home = node_at(nodes, xyz)
     scores = {}
@@ -85,7 +87,23 @@ def opportunity(nodes, xyz, facing, tod, optional=True):
         unit = [(factor*v + (1 << 44)) >> 45 for v in delta]
         scores[n] = (sum(a*b for a, b in zip(unit, facing, strict=True)) + 2048) >> 12
     rank = sorted((n for n in scores if scores[n] > 0), key=scores.get, reverse=True)
-    return Opportunity(tuple(scores), tuple(rank), tod, optional)
+    if time is None:
+        return Opportunity(tuple(scores), tuple(rank), tod, optional)
+    positions = []
+    for n in scores:
+        box, _ = spawn_box(nodes, xyz, n)
+        if box and distance_bounds(box, xyz)[1] >= 7*Q//2:
+            positions.append((n, tuple(box)))
+        else:
+            positions.append((n, ()))  # keep rejected nodes in the original selector
+    return Opportunity(tuple(scores), tuple(rank), tod, optional, tuple(positions), time)
+
+
+def spawn_box(nodes, xyz, n):
+    target = tuple(v*Q for v in nodes[n]['xyz'])
+    home = tuple(v*Q for v in nodes[node_at(nodes, xyz)]['xyz'])
+    point = [(v, v) for v in xyz]
+    return projection(point, home, target, distance_bounds(point, target))
 
 
 def sightings(nodes, player, boxes):
@@ -106,6 +124,8 @@ class Actor:
     group: int
     age: int  # draws since species, not elapsed time
     observed: int = 0  # fixed only after a positive observation
+    box: tuple = ()
+    born_at: float = 0.
 
 
 @dataclass(frozen=True)
@@ -161,6 +181,9 @@ def update(tape, nodes, groups, parent, previous, steps, seen, tail=0):
                     for j, n in enumerate(choices):
                         if n in empty or not need <= occupied | {n} or nodes[n]['flags'] & 2:
                             continue
+                        box = dict(step.positions).get(n, ())
+                        if step.positions and not box:
+                            continue
                         mask = bits
                         if fallback:
                             mask &= tape.mask(modulus=len(choices), residue=j) << (d+2)
@@ -173,7 +196,8 @@ def update(tape, nodes, groups, parent, previous, steps, seen, tail=0):
                                 valid &= species_mask(tape, g, seen[n]) << d
                             if not valid:
                                 continue
-                            actors = tuple(sorted((*born, Actor(n, g['id'], d, seen.get(n, 0)))))
+                            actor = Actor(n, g['id'], d, seen.get(n, 0), box, step.time)
+                            actors = tuple(sorted((*born, actor)))
                             key = (frozenset(occupied), empty | (local - occupied), actors, d+2+fallback)
                             before[key] |= valid
         layer = before
@@ -181,7 +205,7 @@ def update(tape, nodes, groups, parent, previous, steps, seen, tail=0):
     for (need, empty, born, d), bits in layer.items():
         valid = bits & (previous << d)
         if valid and need <= old and not empty & old:
-            actors = [Actor(a.node, a.group, a.age+d, seen.get(a.node, a.observed))
+            actors = [Actor(a.node, a.group, a.age+d, seen.get(a.node, a.observed), a.box, a.born_at)
                       for a in parent.actors]
             result[Branch(parent.path, tuple(sorted(actors + list(born))), parent.y+d)] |= valid
     return dict(result)
@@ -219,10 +243,7 @@ def first_spawn(tape, entry, nodes, group, trace):
                     selected &= tape.mask(modulus=len(choices), residue=j) >> pos
                 if not selected:
                     continue
-                target_xyz = tuple(v*Q for v in nodes[n]['xyz'])
-                home = tuple(v*Q for v in nodes[node_at(nodes, xyz)]['xyz'])
-                point = [(v, v) for v in xyz]
-                box, failure = projection(point, home, target_xyz, distance_bounds(point, target_xyz))
+                box, failure = spawn_box(nodes, xyz, n)
                 if box is None or nodes[n]['flags'] & 2 or distance_bounds(box, xyz)[1] < 7*Q//2:
                     following[pos] |= selected
                 elif failure or distance_bounds(box, xyz)[0] < 7*Q//2:

@@ -1,5 +1,6 @@
 """Causal capture -> template positions -> conditional AT support. No oracle input."""
 from collections import defaultdict, deque
+from itertools import product
 import json
 import math
 from time import perf_counter
@@ -12,7 +13,8 @@ from player.node_domains import Q
 from rom.rom_assets import Assets
 from rta_node_input import marker_box, register
 from run import resources, union
-from shrine import Actor, Branch, Tape, opportunity, sightings, update, numbers
+from shrine import Actor, Branch, Tape, opportunity, update, numbers
+from reaction import load_behaviours, reachable
 
 
 class Route:
@@ -92,14 +94,15 @@ def stationary_key(branch, extra):
     # Only for the stationary, no-timer continuation. The next selection reads
     # occupancy; re-observation reads a known species or the original draw.
     # Age of an observed species and *total* Y no longer affect either query.
-    actors = tuple(Actor(a.node,a.group,0 if a.observed else a.age+extra,a.observed)
+    actors = tuple(Actor(a.node,a.group,0 if a.observed else a.age+extra,a.observed,a.box,a.born_at)
                    for a in branch.actors)
     return Branch(branch.path,actors)
 
 
 class Online:
     """Finite diagnostic hypotheses, not guaranteed coverage of the true AT."""
-    def __init__(self, maps, config):
+    def __init__(self, maps, config, rules=None):
+        self.rules = rules or {}
         self.maps = maps
         self.config = config
         lo,hi = config['entry_window']
@@ -108,7 +111,7 @@ class Online:
         self.bits = ((1 << (hi-lo+1))-1) << lo
         self.tape = Tape(config['seed'],hi+config['draw_budget'])
         self.zone = None
-        self.history = deque(maxlen=120)
+        self.history = deque(maxlen=512)
         self.parents = {}
         self.blocked = False
         self.last = None
@@ -174,16 +177,38 @@ class Online:
                     length = math.hypot(vx,vz)
                     if length:
                         facing = round(Q*vx/length),0,round(Q*vz/length)
-                        steps.append(opportunity(nodes,(px+dx,height,pz+dz),facing,self.config['tod']))
-                for match in sightings(nodes,(x+dx,height,z+dz),boxes):
+                        steps.append(opportunity(nodes,(px+dx,height,pz+dz),facing,self.config['tod'],time=t))
+                # Invert observed foot boxes against projected birth positions or
+                # a reachable reaction envelope, NOT the held node coordinate.
+                allowed = []
+                possible = {(n,box,step.time) for step in steps for n,box in step.positions if box}
+                possible.update((a.node,a.box,a.born_at) for b in self.parents if b.path == path
+                                for a in b.actors)
+                for species,x0,x1,z0,z1 in boxes:
+                    options = defaultdict(set)
+                    for n,box,born in possible:
+                        bx,_,bz = reachable(box,born,species,self.history,now,offset,height,self.rules)
+                        if (bx[0] <= x+dx+x1 and bx[1] >= x+dx+x0 and
+                                bz[0] <= z+dz+z1 and bz[1] >= z+dz+z0):
+                            options[n].add((box,born))
+                    allowed.append(options)
+                for assignment in product(*allowed):
+                    if len(set(assignment)) != len(assignment):
+                        continue
+                    match = {n:b[0] for n,b in zip(assignment,boxes)}
+                    guards = {n:opt[n] for n,opt in zip(assignment,allowed)}
                     for parent,bits in self.parents.items():
-                        if parent.path != path:
+                        if parent.path != path or not match.keys() <= (
+                                {a.node for a in parent.actors} | {n for step in steps for n in step.candidates}):
                             continue
                         tails = self.config['tail']
                         if bits.bit_length()+3*len(steps)+max(tails) > len(self.tape.raw):
                             self.blocked = True
                             return {'status':'draw_budget'}
                         for branch,mask in update(self.tape,nodes,groups,parent,bits,steps,match).items():
+                            if any(a.node in guards and (a.box,a.born_at) not in guards[a.node]
+                                   for a in branch.actors):
+                                continue
                             for d in tails:
                                 result[stationary_key(branch,d)] |= mask << d
                             if len(result) > self.config['branch_budget']:
@@ -212,7 +237,7 @@ def stream(args):
     maps = resources(args.rom,[20005,20006])
     allowed = {f'F{zone-20000:02}':{s for g in groups for s,w in g['entries'] if w}
                for zone,(_,groups) in maps.items()}
-    session = Online(maps,json.loads(args.scenario.read_text())) if args.scenario else None
+    session = Online(maps,json.loads(args.scenario.read_text()),load_behaviours(args.rom)) if args.scenario else None
     tracks = Tracks()
     previous = None
     last = -math.inf
