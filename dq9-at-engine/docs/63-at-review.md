@@ -60,6 +60,28 @@
 - `live.arrival` は `session.bits` 全体を `entry_draws(to_shrine)` の各値でシフトして和を取る。**独立性が成立する総差や安全側の緩和には使えるが、親ごとに異なる差を表現できない。** 現在は未指定で停止するので、実際に558を出力したバグではない。単なる設定値の穴埋めを次の目標にしない理由がここにある。
 - 107更新を進めた境界から先を扱うなら、その107更新を再度総差に含めない。親ATが同じでも走査位相・占有等が次に効く間は親状態別に保持。必要なのは全履歴の復元ではなく、次の候補や操作が異なる境界まで対応を保つこと。
 
+## 36章の候補規模と期限に戻す
+
+F05の下端180は変えず、窓だけを **5,000件・20,000件** にした感度検査。証明された上下限ではない。各窓は同じDAGで共有しており、ATごとの再生ではない。20,000件は既定の枝予算4,096のままだと、検出結果と矢印からの再計算で **4725.133秒 `branch_budget`、99出力まで**。それだけ予算を16,384に変えた対照も取った。予算切れは解なしではない。
+
+|F05探索窓 / 枝予算|最後のF06入口 / 現在AT|4734.933秒の出力秒|小部屋で未解決を出した秒|出力時の最大 `branches`|
+|---|---:|---:|---:|---:|
+|180…3000 / 4,096|5 / 186|50.921|54.744|2,812|
+|180…5179 / 4,096|8 / 316|54.555|58.358|4,072|
+|180…20179 / 16,384|21 / 799|92.473|96.400|6,080|
+
+後2行は4701秒から60秒を `--paced` で新規再生。3本の先頭900標本の `pts,map,player_xz,objects` は一致。最終AT集合は順に包含し、+130、+483。最大RSSは順に2,076,880 / 2,076,956 / 2,077,788 KiB。出力時 `branches` は途中ピークでない。20,000件対照で**60秒までの最後の出力は4725.933秒の152件**。次の4728.733秒だけで14.53秒を要し、出力は66.01秒。既定186件を本番想定規模での性能とするのも、予算だけ増やせば済むとするのも誤り。
+
+## 操作側の対照：仮の総差をうまく選べば済むか
+
+**既存4操作・全親共通の総差という条件では済まない。** [45章](45-shrine.md)の `examples/conditional.json` から借りるのは `warp_search` だけ。seed・AT・進入差18は借りない。JPN ROMから読み直した7402はgroup 30、重み `31:5,108:5,83:5,3:1`、待機3秒。JPN v4の `src/Combat/Main/func_020733d8.cpp:120–129,490–530`、`func_02073ec4.cpp:32–末尾` でgroup選択と待機判定・種族呼出し・登録成功時の時計リセットを、`Overlay_17/func_ov017_0218cbd4.cpp:144–174` で各ゲート下の生成・採取・敵更新の順を再確認。広間での実入力や走査停止を確認したわけではない。
+
+最後の屋外集合を `S`、操作 `u` で最初の出生がメタルになる広間入口集合を `H_u` とする。`live.arrival` と同じテープ長検査が許す全共通シフト `g=0…807` で `|S ∩ (H_u >> g)|` を比較。各操作の `first_spawn` は可能な入口の和集合3,249件を一括処理した。**807は計算領域の端にすぎず、実走の総差を推定したものではない。**
+
+- 時計0から2tick/33ms、上→下→離すの91更新、単独・平地・他消費なし。`(上,下)=(30,0),(30,10),(55,0),(55,10)` のメタル成功時はすべて3003ms、種族番号は順に入口 `+62,+119,+62,+93`。成功集合は3種類。操作を4本に増やしたことと、区別できるATの増加は同義でない。
+- どの1操作も最良の仮の `g` で **最大21/186件**。親ATごとに都合よく4操作から選んでも、同じ `g` の下では **最大53/186件**。これらは成功確率ではない。独立な `to_shrine` の値を複数に広げても、全候補に共通する操作は生まれない。各固定値だけでも全件を覆えないため。
+- **実走で最速が不可能という結論ではない。** 親ごとに異なる消費、追加観測、別操作、他の時計、最初が別種でも後で早くメタルが出る場合は範囲外。`first_spawn` は最初の通常出生で止まり、`arrival` は全件に成功した操作間の最悪時刻を最小化する。各履歴での最速操作の共通部分を求めることとは違う。
+
 ### 再現
 
 `dq9-at-engine/` から[57章](57-clocked-approach.md#再現)の `ROM, VIDEO, OUT, clock.json, route.npz` を準備し、次を実行。画像・ROM・ログはコミットしない。
@@ -71,5 +93,11 @@ python3 -B -m validation.check_templates "$OUT/live.jsonl"
 python3 -B -m validation.check_shrine "$OUT/live.jsonl"
 for mode in baseline early omit-last omit-13; do
   python3 -B -m validation.check_approach_cut "$ROM" "$VIDEO" "$OUT/clock.json" "$OUT/live.jsonl" --mode "$mode"
+done
+python3 -B -m validation.check_control_envelope "$ROM" "$OUT/clock.json" "$OUT/live.jsonl"
+python3 -B -m validation.check_approach_cut "$ROM" "$VIDEO" "$OUT/clock.json" "$OUT/live.jsonl" --upper 20179
+for n in 5000 20000; do
+  python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); n=int(sys.argv[2]); c.update(entry_window=[180,179+n],branch_budget=4096 if n==5000 else 16384); print(json.dumps(c))' "$OUT/clock.json" "$n" > "$OUT/window$n.json"
+  /usr/bin/time -v python3 -B live.py "$VIDEO" "$OUT/route.npz" --rom "$ROM" --start 4701 --seconds 60 --paced --scenario "$OUT/window$n.json" > "$OUT/w$n.jsonl"
 done
 ```
