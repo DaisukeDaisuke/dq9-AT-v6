@@ -1,5 +1,6 @@
 """Causal capture -> template positions -> conditional AT support. No oracle input."""
 from collections import defaultdict, deque
+from dataclasses import replace
 from itertools import product
 import json
 import math
@@ -12,8 +13,9 @@ from monster_match import Matcher, frames, parser
 from player.node_domains import Q
 from rom.rom_assets import Assets
 from rta_node_input import marker_box, register
-from run import resources, union
-from shrine import Actor, Branch, Tape, opportunity, update, numbers, species_mask
+from run import resources, union, warp_traces
+from shrine import Actor, Branch, Opportunity, Tape, opportunity, update, numbers, species_mask, first_spawn
+from consumers import between, entry_draws, entry_floor, pickup_schedule
 from reaction import load_behaviours, reachable
 
 
@@ -137,13 +139,26 @@ def join_offsets(result, parent, rows, branch, mask, tails):
             out[tuple(next_ages)] |= supported << d
 
 
+def ordered_steps(steps, events, start, end):
+    # Same update: generation, then resource scan, then monster movement.
+    if not events:
+        return steps
+    cuts = [start] + [math.nextafter(s.time,-math.inf) for s in steps] + [end]
+    slots = [Opportunity((),(),0)] + steps
+    return [replace(s,after=between(events,left,right))
+            for s,left,right in zip(slots,cuts,cuts[1:])]
+
+
 class Online:
     """Finite diagnostic hypotheses, not guaranteed coverage of the true AT."""
-    def __init__(self, maps, config, rules=None):
+    def __init__(self, maps, config, rules=None, events=()):
+        self.events = events
         self.rules = rules or {}
         self.maps = maps
         self.config = config
         lo,hi = config['entry_window']
+        self.floor = entry_floor(config['evidence']) if 'evidence' in config else 0
+        lo = max(lo,self.floor)
         if not 0 <= lo <= hi:
             raise ValueError('entry window')
         self.bits = ((1 << (hi-lo+1))-1) << lo
@@ -162,10 +177,15 @@ class Online:
         if self.zone is not None:
             # A map gap is NOT estimated by counting black frames.
             gap = self.config['gaps'].get(self.zone+'>'+name)
-            if not gap or min(gap) < 0:
+            if not gap:
                 self.blocked = True
                 return
-            self.bits = union(self.bits << d for d in gap)
+            # Gap excludes the explicitly scheduled pickups, if any.
+            possible = {d+k for d in entry_draws(gap) for k in between(self.events,self.last,now)}
+            if self.bits.bit_length()+max(possible)>len(self.tape.raw):
+                self.blocked = True
+                return
+            self.bits = union(self.bits << d for d in possible)
         self.zone = name
         self.history.clear()
         self.last = now
@@ -200,7 +220,7 @@ class Online:
         result = defaultdict(lambda: defaultdict(int))
         by_id = {g['id']:g for g in groups}
         tails = self.config['tail']
-        if self.bits.bit_length()+9+max(tails) > len(self.tape.raw):
+        if self.bits.bit_length()+9+max(tails)+max(between(self.events,self.last,now)) > len(self.tape.raw):
             self.blocked = True
             return {'status':'draw_budget'}
         # Coarse past opportunities only. Local alternative times are tried on
@@ -211,19 +231,20 @@ class Online:
                 path = str(tuple(offset))
                 poses = []
                 for t,px,pz in self.history:
-                    if t < self.last or (poses and t-poses[-1][0] < self.config['spacing']):
+                    if t < self.last or (poses and round(t-poses[-1][0],6) < self.config['spacing']):
                         continue
-                    if t >= self.last+shift:
+                    if round(t-self.last,6) >= shift:
                         poses.append((t,px,pz))
                 steps = []
                 for t,px,pz in poses[-3:]:
-                    past = min(self.history,key=lambda pt:abs(pt[0]-(t-.35)))
-                    future = min(self.history,key=lambda pt:abs(pt[0]-(t+.35)))
+                    past = min(self.history,key=lambda pt:round(abs(pt[0]-(t-.35)),6))
+                    future = min(self.history,key=lambda pt:round(abs(pt[0]-(t+.35)),6))
                     vx,vz = future[1]-past[1],future[2]-past[2]
                     length = math.hypot(vx,vz)
                     if length:
                         facing = round(Q*vx/length),0,round(Q*vz/length)
                         steps.append(opportunity(nodes,(px+dx,height,pz+dz),facing,self.config['tod'],time=t))
+                steps = ordered_steps(steps,self.events,self.last,now)
                 # Invert observed foot boxes against projected birth positions or
                 # a reachable reaction envelope, NOT the held node coordinate.
                 allowed = []
@@ -272,26 +293,65 @@ class Online:
                 'unmatched_pts':list(self.unmatched),'count':self.bits.bit_count(),'branches':len(result),
                 'offset_rows':sum(map(len,result.values())),
                 'phase_retry':retry,'boxes':boxes,'seconds_since_start':round(now-self.started,3),
+                'entry_floor':self.floor, 'seed':self.config['seed'],
                 'current':list(numbers(self.bits)) if self.bits.bit_count() <= 32 else None}
+
+
+def arrival(session, plans):
+    """Predict before the D04M01 warp. Never treat the last F06 AT as entry."""
+    report = dict(observation_pts=session.last, previous_count=session.bits.bit_count())
+    if session.blocked or session.unmatched or session.zone != 'F06' or not session.parents:
+        return dict(report,status='unresolved_observations')
+    if 'to_shrine' not in session.config:
+        return dict(report,status='unknown_entry_consumption')
+    draws = entry_draws(session.config['to_shrine'])
+    if session.bits.bit_length()+max(draws) > len(session.tape.raw):
+        return dict(report,status='draw_budget')
+    entry = union(session.bits << d for d in draws)
+    report['entry_count'] = entry.bit_count()
+    if not plans:
+        return dict(report,status='no_control_domain')
+    nodes,(group,) = session.maps[7402]
+    trials = []
+    for name,trace in plans:
+        if entry.bit_length()+2*len(trace)+1 > len(session.tape.raw):
+            return dict(report,status='draw_budget')
+        trial = first_spawn(session.tape,entry,nodes,group,trace)
+        trials.append(dict(name=name,**{k:v for k,v in trial.items() if k!='births'}))
+    common = [t for t in trials if t['common']]
+    best = min((t['worst_ms'] for t in common),default=None)
+    return dict(report,status='conditional' if common else 'no_common_first_birth',
+                trials=trials,fastest=[t['name'] for t in common if t['worst_ms']==best])
 
 
 def stream(args):
     with np.load(args.bank) as bank:
         matcher = Matcher(bank,threshold=args.threshold)
     route = Route(Assets(args.rom))
-    maps = resources(args.rom,[20005,20006])
+    maps = resources(args.rom,[20005,20006,7402])
     allowed = {f'F{zone-20000:02}':{s for g in groups for s,w in g['entries'] if w}
                for zone,(_,groups) in maps.items()}
-    session = Online(maps,json.loads(args.scenario.read_text()),load_behaviours(args.rom)) if args.scenario else None
+    session = None
+    plans = []
+    if args.scenario:
+        config = json.loads(args.scenario.read_text(encoding='utf-8'))
+        events = pickup_schedule(args.rom,config['pickup']) if 'pickup' in config else ()
+        session = Online(maps,config,load_behaviours(args.rom),events)
+        if 'warp_search' in config:
+            plans = list(warp_traces(args.rom,config['warp_search']))
     tracks = Tracks()
     previous = None
     last = -math.inf
+    announced = False
+    start_clock = None
     for pts,(top,bottom) in frames(args.source,args.start,args.seconds,args.paced):
         if pts-last < 1/args.hz - 1e-6:
             continue
         last = pts
         start = perf_counter()
         name,marker = route.locate(top,bottom)
+        if name in allowed and start_clock is None:
+            start_clock = start
         if name != previous:
             tracks.active.clear()
             previous = name
@@ -300,7 +360,15 @@ def stream(args):
         match_ms = 1000*(perf_counter()-t)
         tracks.assign(pts,objects)
         support = session.observe(name,pts,marker,objects) if session else None
-        yield dict(pts=round(pts,4),map=name,player_xz=marker,objects=objects,at=support,
+        handoff = None
+        if session and name == 'D04M01' and not announced:
+            handoff = arrival(session,plans)
+            announced = True
+        if support or handoff:
+            target = support or handoff
+            target['output_elapsed_s'] = round(perf_counter()-start_clock,4) if start_clock else None
+            target['video_elapsed_s'] = round(pts-session.started,4) if session.started is not None else None
+        yield dict(pts=pts,map=name,player_xz=marker,objects=objects,at=support,shrine=handoff,
                    certified=False,match_ms=round(match_ms,3),work_ms=round(1000*(perf_counter()-start),3))
 
 

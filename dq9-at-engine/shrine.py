@@ -63,6 +63,7 @@ class Opportunity:
     optional: bool = True
     positions: tuple = ()
     time: float = 0.
+    after: tuple = (0,)  # independent draws after this trial, before the next
 
     def select(self, occupied):
         for n in self.ranked:
@@ -142,7 +143,8 @@ def update(tape, nodes, groups, parent, previous, steps, seen, tail=0):
     failed attempts consuming draws or other intervening draws in this submodel.
     Reverse demands are occupied/empty node sets *at the current cut*.
     """
-    tape.check(previous, 3*len(steps) + tail)
+    width = sum((3 if s.candidates else 0)+max(s.after) for s in steps)
+    tape.check(previous, width + tail)
     by_id = {g['id']: g for g in groups}
     old = {a.node for a in parent.actors}
     for a in parent.actors:
@@ -155,7 +157,7 @@ def update(tape, nodes, groups, parent, previous, steps, seen, tail=0):
     if not previous:
         return {}
     # Upper support only; the exact width and parent mask are joined at the left edge.
-    support = ((1 << (previous.bit_length() + 3*len(steps))) - 1) << tail
+    support = ((1 << (previous.bit_length() + width)) - 1) << tail
     possible = [old]
     for step in steps:
         possible.append(possible[-1].union(step.candidates))
@@ -164,6 +166,16 @@ def update(tape, nodes, groups, parent, previous, steps, seen, tail=0):
     layer = {(frozenset(seen), frozenset(), (), tail): support}
     for i in reversed(range(len(steps))):
         step = steps[i]
+        if step.after != (0,):
+            # Undo later consumers first. They shift the next read position,
+            # not the draws of actors already removed from the right.
+            shifted = defaultdict(int)
+            for (need,empty,born,d), bits in layer.items():
+                for draws in step.after:
+                    if draws < 0:
+                        raise ValueError('negative draw count')
+                    shifted[need,empty,born,d+draws] |= bits
+            layer = shifted
         before = defaultdict(int)
         for (need, empty, born, d), bits in layer.items():
             if step.optional and need <= possible[i] and len(need - old) <= i:

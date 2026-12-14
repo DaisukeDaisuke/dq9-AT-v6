@@ -39,6 +39,23 @@ class LiveTests(unittest.TestCase):
         tracks.assign(1,later)
         self.assertEqual(later[0]['samples'],1)
 
+    def test_pickup_after_same_update(self):
+        from live import Opportunity,ordered_steps
+        steps = [Opportunity((1,), (1,), 1,time=1.), Opportunity((2,),(2,),1,time=2.)]
+        slots = ordered_steps(steps,[(.5,(2,)),(1.,(0,2)),(2.,(1,)),(3.,(5,))],0.,2.)
+        self.assertEqual([s.after for s in slots],[(2,),(0,2),(1,)])
+
+    def test_no_invented_shrine_at(self):
+        from live import Online,arrival
+        config = dict(entry_window=[10,13],seed='0x32741',draw_budget=64,offsets=[[0,0]])
+        session = Online({},config)
+        session.enter('F06',42.)
+        self.assertEqual(arrival(session,[])['status'],'unknown_entry_consumption')
+        config['to_shrine'] = [1,2]
+        self.assertEqual(arrival(session,[])['entry_count'],5)
+        session.unmatched.append(43.)
+        self.assertEqual(arrival(session,[])['status'],'unresolved_observations')
+
     def test_quotient_preserves_unknown_read(self):
         from collections import defaultdict
         from live import Actor, Branch, Tape, join_offsets, bind_observations
