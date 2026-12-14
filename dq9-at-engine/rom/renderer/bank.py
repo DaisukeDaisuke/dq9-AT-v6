@@ -7,18 +7,18 @@ import numpy as np
 from render import extract, map_species, materials, raster
 
 
-def build(rom, output):
-    ids = set().union(*(map_species(rom, zone)[0] for zone in (20005, 20006, 7402)))
+def build(rom, output, zones):
+    ids = set().union(*(map_species(rom, zone)[0] for zone in zones))
     textures = {}
     views = {}
     catalog = []
     for sid, name, stem, v, triangles, billboard, pose, uv, mi, model in extract(rom, ids, True):
         if pose in ('bind','appear0'):
             continue
-        if billboard:
-            raise ValueError(f'unsupported billboard: {sid}')
+        # The existing renderer treats billboards as ordinary geometry.
+        # Record that approximation; do not silently omit the species.
         if sid not in textures:
-            print(sid, name, flush=True)
+            print(sid, name, 'billboard approximation' if billboard else '', flush=True)
             catalog.append((str(sid),stem.removesuffix('_f'),name))
             textures[sid] = materials(model)
         for angle in range(0, 360, 30):
@@ -49,5 +49,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('rom', type=Path)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--zones',type=int,nargs='+',default=[20005,20006,7402])
     args = parser.parse_args()
-    build(args.rom, args.output)
+    build(args.rom, args.output,args.zones)
