@@ -13,7 +13,7 @@ from player.node_domains import Q
 from rom.rom_assets import Assets
 from rta_node_input import marker_box, register
 from run import resources, union
-from shrine import Actor, Branch, Tape, opportunity, update, numbers
+from shrine import Actor, Branch, Tape, opportunity, update, numbers, species_mask
 from reaction import load_behaviours, reachable
 
 
@@ -90,13 +90,51 @@ def relative_box(hit):
     return hit['species'], *span(u-128,(10,23)), *span(v-110,(6,17))
 
 
-def stationary_key(branch, extra):
-    # Only for the stationary, no-timer continuation. The next selection reads
-    # occupancy; re-observation reads a known species or the original draw.
-    # Age of an observed species and *total* Y no longer affect either query.
-    actors = tuple(Actor(a.node,a.group,0 if a.observed else a.age+extra,a.observed,a.box,a.born_at)
-                   for a in branch.actors)
-    return Branch(branch.path,actors)
+def bind_observations(tape, groups, parent, rows, match, guards):
+    """Resolve a previously hidden species at its original draw, not today's AT."""
+    actors = []
+    tests = []
+    for i,a in enumerate(parent.actors):
+        sp = match.get(a.node)
+        if not sp:
+            actors.append(a)
+            continue
+        if (a.box,a.born_at) not in guards[a.node] or a.observed not in (0,sp):
+            return parent, {}
+        if not a.observed:
+            tests.append((i,species_mask(tape,groups[a.group],sp)))
+        actors.append(Actor(a.node,a.group,0,sp,a.box,a.born_at))
+    if not tests:
+        return parent, rows
+    filtered = {}
+    for ages,bits in rows.items():
+        for i,mask in tests:
+            bits &= mask << ages[i]
+        if bits:
+            filtered[ages] = bits
+    return Branch(parent.path,tuple(actors)), filtered
+
+
+def join_offsets(result, parent, rows, branch, mask, tails):
+    # `mask` is at the right edge BEFORE any independent tail draws. Join
+    # the same p through this edge, not all p supported by another age row.
+    index = {a.node:i for i,a in enumerate(parent.actors)}
+    key = Branch(branch.path,tuple(Actor(a.node,a.group,0,a.observed,a.box,a.born_at)
+                                   for a in branch.actors))
+    out = result[key]
+    hidden = [(j,index.get(a.node),a.age) for j,a in enumerate(branch.actors) if not a.observed]
+    if not hidden:
+        out[(0,)*len(branch.actors)] |= union(mask << d for d in tails)
+        return
+    for ages,bits in rows.items():
+        supported = mask & (bits << branch.y)
+        if not supported:
+            continue
+        next_ages = [0]*len(branch.actors)
+        for d in tails:
+            for j,i,age in hidden:
+                next_ages[j] = age + d + (ages[i] if i is not None else 0)
+            out[tuple(next_ages)] |= supported << d
 
 
 class Online:
@@ -131,7 +169,7 @@ class Online:
         self.zone = name
         self.history.clear()
         self.last = now
-        self.parents = {Branch(str(tuple(offset))):self.bits for offset in self.config['offsets']}
+        self.parents = {Branch(str(tuple(offset))):{():self.bits} for offset in self.config['offsets']}
 
     def observe(self, name, now, marker, objects):
         if self.blocked:
@@ -156,7 +194,15 @@ class Online:
         boxes = [relative_box(o) for o in hits]
         nodes,groups = self.maps[int(name[1:])+20000]
         height = self.config['height'][name]
-        result = defaultdict(int)
+        # Actor age for deferred species is a draw-offset relation attached to
+        # the spatial vertex, NOT another geometry to solve. Never cross-product
+        # the ages of different actors or detach them from their supporting ATs.
+        result = defaultdict(lambda: defaultdict(int))
+        by_id = {g['id']:g for g in groups}
+        tails = self.config['tail']
+        if self.bits.bit_length()+9+max(tails) > len(self.tape.raw):
+            self.blocked = True
+            return {'status':'draw_budget'}
         # Coarse past opportunities only. Local alternative times are tried on
         # a contradiction, never a binary lag split at every video sample.
         for retry, shift in enumerate(self.config['phase_seconds']):
@@ -197,20 +243,18 @@ class Online:
                         continue
                     match = {n:b[0] for n,b in zip(assignment,boxes)}
                     guards = {n:opt[n] for n,opt in zip(assignment,allowed)}
-                    for parent,bits in self.parents.items():
-                        if parent.path != path or not match.keys() <= (
-                                {a.node for a in parent.actors} | {n for step in steps for n in step.candidates}):
+                    for parent,relations in self.parents.items():
+                        if parent.path != path:
                             continue
-                        tails = self.config['tail']
-                        if bits.bit_length()+3*len(steps)+max(tails) > len(self.tape.raw):
-                            self.blocked = True
-                            return {'status':'draw_budget'}
-                        for branch,mask in update(self.tape,nodes,groups,parent,bits,steps,match).items():
+                        linked, reads = bind_observations(self.tape,by_id,parent,relations,match,guards)
+                        if not reads:
+                            continue
+                        bits = union(reads.values())
+                        for branch,mask in update(self.tape,nodes,groups,linked,bits,steps,match).items():
                             if any(a.node in guards and (a.box,a.born_at) not in guards[a.node]
                                    for a in branch.actors):
                                 continue
-                            for d in tails:
-                                result[stationary_key(branch,d)] |= mask << d
+                            join_offsets(result,linked,reads,branch,mask,tails)
                             if len(result) > self.config['branch_budget']:
                                 self.blocked = True
                                 return {'status':'branch_budget'}
@@ -222,10 +266,11 @@ class Online:
             return {'status':'no_match_under_assumptions','previous_pts':self.last,
                     'previous_count':self.bits.bit_count(),'boxes':boxes}
         self.parents = result
-        self.bits = union(result.values())
+        self.bits = union(bits for reads in result.values() for bits in reads.values())
         self.last = now
         return {'status':'partial' if self.unmatched else 'conditional',
                 'unmatched_pts':list(self.unmatched),'count':self.bits.bit_count(),'branches':len(result),
+                'offset_rows':sum(map(len,result.values())),
                 'phase_retry':retry,'boxes':boxes,'seconds_since_start':round(now-self.started,3),
                 'current':list(numbers(self.bits)) if self.bits.bit_count() <= 32 else None}
 

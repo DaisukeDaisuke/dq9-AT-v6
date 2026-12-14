@@ -40,9 +40,15 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(later[0]['samples'],1)
 
     def test_quotient_preserves_unknown_read(self):
-        from live import Actor, Branch, stationary_key
-        a = Branch('path',(Actor(1,12,3), Actor(2,12,0,56)),5)
-        b = stationary_key(a,2)
-        self.assertEqual(b.actors[0].age,5)
-        self.assertEqual(b.actors[1].observed,56)
-        self.assertNotEqual(b,stationary_key(a,1))
+        from collections import defaultdict
+        from live import Actor, Branch, Tape, join_offsets, bind_observations
+        from tests.test_shrine import GROUP
+        parent = Branch('path',(Actor(1,12,0),))
+        branch = Branch('path',(Actor(1,12,2), Actor(2,12,0,56)),2)
+        out = defaultdict(lambda:defaultdict(int))
+        join_offsets(out,parent,{(3,):1<<9,(1,):1<<10},branch,1<<11,[0,2])
+        key, = out
+        self.assertEqual(out[key],{(5,0):1<<11,(7,0):1<<13})
+        # Both entries re-read R[6], neither may use a different row's age.
+        _, rows = bind_observations(Tape(1,16),{12:GROUP},key,out[key],{1:1},{1:{((),0.)}})
+        self.assertEqual(rows,out[key])
