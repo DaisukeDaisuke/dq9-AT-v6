@@ -81,9 +81,7 @@ def main():
     errors = path_errors(paths)
     print(f"Tracked paths: {len(paths)}")
     if not args.paths_only:
-        # Check preserved payloads, not model manifests for generated outputs.
-        for name in ("dq9_rta_pixel_handover/SHA256SUMS",
-                     "dq9_rta_pixel_handover/original/SHA256SUMS"):
+        for name in ("dq9-at-engine/rom/SHA256SUMS",):
             p = root / name
             if not p.is_file():
                 errors.append(f"missing manifest: {name}")

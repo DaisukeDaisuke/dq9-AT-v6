@@ -4,9 +4,8 @@ import json
 from pathlib import Path
 import sys
 
-ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / 'dq9_rta_pixel_handover' / 'original' /
-                       'mnt' / 'data' / 'dq9_dynamic_teacher' / 'renderer'))
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'rom' / 'renderer'))
 
 
 def main():

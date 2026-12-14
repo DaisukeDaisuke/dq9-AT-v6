@@ -1,6 +1,0 @@
-{
-  "rom": "/tmp/repro-clean-check/project_inputs/game.nds",
-  "movie": "/tmp/repro-clean-check/mnt/data/story.dsm",
-  "project": "/mnt/data",
-  "rom_sha256": "b7a7f82f9da6f5bd08b5ae436d67cbde020f15e79534e0d34853201cd24d775d"
-}

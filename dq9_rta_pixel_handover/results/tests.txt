@@ -1,7 +1,0 @@
-test_phase_and_terrain (test_router.SelectorTest.test_phase_and_terrain) ... ok
-test_settlement_and_hostile_village (test_router.SelectorTest.test_settlement_and_hostile_village) ... ok
-test_unapproved_not_settlement (test_router.SelectorTest.test_unapproved_not_settlement) ... ok
-test_unknown_phase_union_including_fallback (test_router.SelectorTest.test_unknown_phase_union_including_fallback) ... ok
-----------------------------------------------------------------------
-Ran 4 tests in 0.000s
-OK

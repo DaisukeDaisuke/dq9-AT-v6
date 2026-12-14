@@ -21,8 +21,6 @@ jobs:
         run: python -m unittest discover -s tools -p test_check_portability.py -v
       - name: Check actual Git paths and manifests
         run: python tools/check_portability.py
-      - name: Rebuild all nine original ONNX models and verify embedded SHA256
-        run: python dq9_rta_pixel_handover/original/generate_onnx.py --out generated-ci
       - name: Test seed-independent Y graph
         run: python dq9-at-engine/tests/position_y_dag.py
       - name: Test node observation and reverse support
