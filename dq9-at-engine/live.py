@@ -1,0 +1,247 @@
+"""Causal capture -> template positions -> conditional AT support. No oracle input."""
+from collections import defaultdict, deque
+import json
+import math
+from time import perf_counter
+
+import cv2
+import numpy as np
+
+from monster_match import Matcher, frames, parser
+from player.node_domains import Q
+from rom.rom_assets import Assets
+from rta_node_input import marker_box, register
+from run import resources, union
+from shrine import Actor, Branch, Tape, opportunity, sightings, update, numbers
+
+
+class Route:
+    def __init__(self, assets):
+        self.cfg = assets.configs
+        self.maps = {}
+        for name in ('F05','F06','D04','D04M01','D04M02'):
+            img = assets.images[self.cfg[name]['image']][:,:,::-1].copy()
+            img[img[:,:,1] == 0] = (75,154,202)
+            if name == 'D04M02':
+                img = cv2.copyMakeBorder(img,160,160,0,0,cv2.BORDER_CONSTANT,value=(75,154,202))
+            self.maps[name] = img
+
+    def locate(self, top, bottom):
+        if max(top.max(), bottom.max()) < 24:
+            return 'dark', None
+        if np.std(top[18:170,10:245,1]) < 6:
+            return None, None
+        for name in ('F05','F06'):
+            r = register(top, self.maps[name])
+            if r:
+                c = self.cfg[name]
+                if not r['markers']:
+                    return name, None
+                # Height is a separate hypothesis; report only marker XZ here.
+                x,_,z = marker_box(r,c['origin'],c['scale'],1.5,(0,0))
+                return name, (x,z)
+        for name in ('D04','D04M01','D04M02'):
+            ref = self.maps[name]
+            if name == 'D04M02':
+                result = cv2.matchTemplate(ref,top[18:170,16:240],cv2.TM_CCOEFF_NORMED)
+            else:
+                result = cv2.matchTemplate(top,ref,cv2.TM_CCOEFF_NORMED)
+            if cv2.minMaxLoc(result)[1] > .53:
+                return name,None
+        return None,None
+
+
+class Tracks:
+    """Short one-to-one continuations only; lost tracks are not proof of death."""
+    def __init__(self):
+        self.serial = 0
+        self.active = {}
+
+    def assign(self, now, objects):
+        self.active = {k:v for k,v in self.active.items() if 0 <= now-v[0] <= .24}
+        proposals = []
+        for i,obj in enumerate(objects):
+            for ident,(t,sp,pt,count) in self.active.items():
+                dist = math.dist(obj['foot'],pt)
+                if sp == obj['species'] and dist <= 9 + 230*(now-t):
+                    proposals.append((dist,i,ident))
+        used = set()
+        for _,i,ident in sorted(proposals):
+            if ident not in used and 'track' not in objects[i]:
+                objects[i]['track'] = ident
+                used.add(ident)
+        for obj in objects:
+            if 'track' not in obj:
+                self.serial += 1
+                obj['track'] = self.serial
+            k = obj['track']
+            obj['samples'] = self.active[k][3]+1 if k in self.active else 1
+            self.active[k] = now,obj['species'],obj['foot'],obj['samples']
+
+
+def relative_box(hit):
+    """Broad, uncalibrated flat-ground hypotheses, never exact world points."""
+    u,v = hit['foot']
+    def span(delta, scales):
+        a,b = sorted(delta/s for s in scales)
+        return math.floor((a-2)*Q), math.ceil((b+2)*Q)
+    return hit['species'], *span(u-128,(10,23)), *span(v-110,(6,17))
+
+
+def stationary_key(branch, extra):
+    # Only for the stationary, no-timer continuation. The next selection reads
+    # occupancy; re-observation reads a known species or the original draw.
+    # Age of an observed species and *total* Y no longer affect either query.
+    actors = tuple(Actor(a.node,a.group,0 if a.observed else a.age+extra,a.observed)
+                   for a in branch.actors)
+    return Branch(branch.path,actors)
+
+
+class Online:
+    """Finite diagnostic hypotheses, not guaranteed coverage of the true AT."""
+    def __init__(self, maps, config):
+        self.maps = maps
+        self.config = config
+        lo,hi = config['entry_window']
+        if not 0 <= lo <= hi:
+            raise ValueError('entry window')
+        self.bits = ((1 << (hi-lo+1))-1) << lo
+        self.tape = Tape(config['seed'],hi+config['draw_budget'])
+        self.zone = None
+        self.history = deque(maxlen=120)
+        self.parents = {}
+        self.blocked = False
+        self.last = None
+        self.started = None
+        self.unmatched = []
+
+    def enter(self, name, now):
+        if name == self.zone:
+            return
+        if self.zone is not None:
+            # A map gap is NOT estimated by counting black frames.
+            gap = self.config['gaps'].get(self.zone+'>'+name)
+            if not gap or min(gap) < 0:
+                self.blocked = True
+                return
+            self.bits = union(self.bits << d for d in gap)
+        self.zone = name
+        self.history.clear()
+        self.last = now
+        self.parents = {Branch(str(tuple(offset))):self.bits for offset in self.config['offsets']}
+
+    def observe(self, name, now, marker, objects):
+        if self.blocked:
+            return None
+        if name not in ('F05','F06'):
+            if name == 'dark':
+                self.history.clear()
+            return None
+        if self.started is None:
+            self.started = now
+        if marker is None:
+            return None
+        self.enter(name,now)
+        if self.blocked:
+            return {'status':'unknown_transition'}
+        x,z = (sum(interval)//2 for interval in marker)
+        self.history.append((now,x,z))
+        # Trigger on a new track; include simultaneous continuing tracks too.
+        hits = [o for o in objects if o['samples'] >= 2 and o['species'] is not None]
+        if not any(o['samples'] == 2 for o in hits):
+            return None
+        boxes = [relative_box(o) for o in hits]
+        nodes,groups = self.maps[int(name[1:])+20000]
+        height = self.config['height'][name]
+        result = defaultdict(int)
+        # Coarse past opportunities only. Local alternative times are tried on
+        # a contradiction, never a binary lag split at every video sample.
+        for retry, shift in enumerate(self.config['phase_seconds']):
+            for offset in self.config['offsets']:
+                dx,dz = offset
+                path = str(tuple(offset))
+                poses = []
+                for t,px,pz in self.history:
+                    if t < self.last or (poses and t-poses[-1][0] < self.config['spacing']):
+                        continue
+                    if t >= self.last+shift:
+                        poses.append((t,px,pz))
+                steps = []
+                for t,px,pz in poses[-3:]:
+                    past = min(self.history,key=lambda pt:abs(pt[0]-(t-.35)))
+                    future = min(self.history,key=lambda pt:abs(pt[0]-(t+.35)))
+                    vx,vz = future[1]-past[1],future[2]-past[2]
+                    length = math.hypot(vx,vz)
+                    if length:
+                        facing = round(Q*vx/length),0,round(Q*vz/length)
+                        steps.append(opportunity(nodes,(px+dx,height,pz+dz),facing,self.config['tod']))
+                for match in sightings(nodes,(x+dx,height,z+dz),boxes):
+                    for parent,bits in self.parents.items():
+                        if parent.path != path:
+                            continue
+                        tails = self.config['tail']
+                        if bits.bit_length()+3*len(steps)+max(tails) > len(self.tape.raw):
+                            self.blocked = True
+                            return {'status':'draw_budget'}
+                        for branch,mask in update(self.tape,nodes,groups,parent,bits,steps,match).items():
+                            for d in tails:
+                                result[stationary_key(branch,d)] |= mask << d
+                            if len(result) > self.config['branch_budget']:
+                                self.blocked = True
+                                return {'status':'branch_budget'}
+            if result:
+                break
+        if not result:
+            # Do not fabricate extra draws, or overwrite the last accepted state.
+            self.unmatched.append(now)
+            return {'status':'no_match_under_assumptions','previous_pts':self.last,
+                    'previous_count':self.bits.bit_count(),'boxes':boxes}
+        self.parents = result
+        self.bits = union(result.values())
+        self.last = now
+        return {'status':'partial' if self.unmatched else 'conditional',
+                'unmatched_pts':list(self.unmatched),'count':self.bits.bit_count(),'branches':len(result),
+                'phase_retry':retry,'boxes':boxes,'seconds_since_start':round(now-self.started,3),
+                'current':list(numbers(self.bits)) if self.bits.bit_count() <= 32 else None}
+
+
+def stream(args):
+    with np.load(args.bank) as bank:
+        matcher = Matcher(bank,threshold=args.threshold)
+    route = Route(Assets(args.rom))
+    maps = resources(args.rom,[20005,20006])
+    allowed = {f'F{zone-20000:02}':{s for g in groups for s,w in g['entries'] if w}
+               for zone,(_,groups) in maps.items()}
+    session = Online(maps,json.loads(args.scenario.read_text())) if args.scenario else None
+    tracks = Tracks()
+    previous = None
+    last = -math.inf
+    for pts,(top,bottom) in frames(args.source,args.start,args.seconds,args.paced):
+        if pts-last < 1/args.hz - 1e-6:
+            continue
+        last = pts
+        start = perf_counter()
+        name,marker = route.locate(top,bottom)
+        if name != previous:
+            tracks.active.clear()
+            previous = name
+        t = perf_counter()
+        objects = matcher.locate(bottom,allowed[name]) if name in allowed else []
+        match_ms = 1000*(perf_counter()-t)
+        tracks.assign(pts,objects)
+        support = session.observe(name,pts,marker,objects) if session else None
+        yield dict(pts=round(pts,4),map=name,player_xz=marker,objects=objects,at=support,
+                   certified=False,match_ms=round(match_ms,3),work_ms=round(1000*(perf_counter()-start),3))
+
+
+if __name__ == '__main__':
+    from pathlib import Path
+    p = parser()
+    p.add_argument('--rom',required=True,type=Path)
+    p.add_argument('--scenario',type=Path,help='conditional AT experiment; otherwise observations only')
+    p.add_argument('--hz',type=float,default=15.)
+    args = p.parse_args()
+    if not 0 < args.hz <= 240:
+        p.error('invalid sample frequency')
+    for record in stream(args):
+        print(json.dumps(record,ensure_ascii=False),flush=True)

@@ -22,6 +22,8 @@ def numbers(bits):
 
 class Tape:
     def __init__(self, seed, cap):
+        if isinstance(seed, str):
+            seed = int(seed, 0)
         if not 0 <= seed < 2**32 or cap < 1:
             raise ValueError('invalid seed or tape length')
         self.raw = raw_tape(seed, cap)
@@ -103,6 +105,7 @@ class Actor:
     node: int
     group: int
     age: int  # draws since species, not elapsed time
+    observed: int = 0  # fixed only after a positive observation
 
 
 @dataclass(frozen=True)
@@ -124,7 +127,11 @@ def update(tape, nodes, groups, parent, previous, steps, seen, tail=0):
     old = {a.node for a in parent.actors}
     for a in parent.actors:
         if a.node in seen:
-            previous &= species_mask(tape, by_id[a.group], seen[a.node]) << a.age
+            if a.observed:
+                if a.observed != seen[a.node]:
+                    return {}
+            else:
+                previous &= species_mask(tape, by_id[a.group], seen[a.node]) << a.age
     if not previous:
         return {}
     # Upper support only; the exact width and parent mask are joined at the left edge.
@@ -166,7 +173,7 @@ def update(tape, nodes, groups, parent, previous, steps, seen, tail=0):
                                 valid &= species_mask(tape, g, seen[n]) << d
                             if not valid:
                                 continue
-                            actors = tuple(sorted((*born, Actor(n, g['id'], d))))
+                            actors = tuple(sorted((*born, Actor(n, g['id'], d, seen.get(n, 0)))))
                             key = (frozenset(occupied), empty | (local - occupied), actors, d+2+fallback)
                             before[key] |= valid
         layer = before
@@ -174,7 +181,8 @@ def update(tape, nodes, groups, parent, previous, steps, seen, tail=0):
     for (need, empty, born, d), bits in layer.items():
         valid = bits & (previous << d)
         if valid and need <= old and not empty & old:
-            actors = [Actor(a.node, a.group, a.age+d) for a in parent.actors]
+            actors = [Actor(a.node, a.group, a.age+d, seen.get(a.node, a.observed))
+                      for a in parent.actors]
             result[Branch(parent.path, tuple(sorted(actors + list(born))), parent.y+d)] |= valid
     return dict(result)
 
