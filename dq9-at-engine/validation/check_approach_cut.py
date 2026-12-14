@@ -4,7 +4,7 @@ Use qJJclQfjXu8 detector records, re-decode arrows; never feed back an AT.
 The early sighting is a manual association hypothesis, not a production label.
 """
 import argparse
-from collections import defaultdict
+from collections import Counter, defaultdict
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -44,6 +44,53 @@ def summarize(triples):
                 A_by_B={k:len(v) for k,v in sorted(per_b.items())})
 
 
+def ambiguity(session):
+    """Partition surviving explanations; no extra observation or oracle input.
+
+    Count possible A even given a lane, exact terminal field and the original
+    read numbers of ALL live actors. Label the partitions, never select one.
+    """
+    by_state = Counter()
+    by_species = Counter()
+    by_reads = Counter()
+    model = session.clocked.model
+    widths = defaultdict(set)
+    example = None
+    for lane in session.clocked.lanes:
+        for state, node in lane.rows.items():
+            by_state[node.bits.bit_count()] += 1
+            births = tuple(a.born for a in state.actors)
+            groups = defaultdict(set)
+            for (y,*ages),mask in read_offsets(node,births,include_entry=True).items():
+                for a in numbers(mask):
+                    groups[a-y,tuple(a-d for d in ages)].add(a)
+            assert set().union(*groups.values()) == set(numbers(node.bits))
+            species_groups = defaultdict(set)
+            for (z,reads), values in groups.items():
+                species = []
+                for actor, read in zip(state.actors,reads,strict=True):
+                    sp, = {s for s,w in model.by_id[actor.group]['entries']
+                           if w and model.species[actor.group,s] & (1<<read)}
+                    assert not actor.seen or actor.seen==sp
+                    species.append(sp)
+                species_groups[tuple(species)].update(values)
+                width = len(values)
+                by_reads[width] += 1
+                for a in values:
+                    widths[a].add(width)
+                if width>1 and (example is None or width>example['size']):
+                    example = dict(size=width, Z=z, reads=reads, species=species, A=sorted(values),
+                                   next_index=lane.sweep.index,path=lane.walk.path)
+            by_species.update(len(v) for v in species_groups.values())
+    assert set(widths)==set(numbers(session.bits))
+    print('states by |A|',dict(sorted(by_state.items())))
+    print('state + all live species by |A|',dict(sorted(by_species.items())))
+    print('state + entry + all live reads by |A|',dict(sorted(by_reads.items())))
+    print('ATs in at least one singleton',sum(1 in v for v in widths.values()),
+          'ATs in at least one ambiguous group',sum(max(v)>1 for v in widths.values()))
+    print('example',example)
+
+
 def suffix(session, prior):
     """Reverse only the last empty join. Group allowed parent AT by edge sum."""
     stack = [(n,0,n.bits) for l in session.clocked.lanes for n in l.rows.values()]
@@ -78,7 +125,7 @@ def suffix(session, prior):
               sorted(w for w,p in parents.items() if p & (1 << (a-d))))
 
 
-def replay(rom, video, config, records, mode):
+def replay(rom, video, config, records, mode, details=False):
     assets = Assets(rom)
     session = Online(resources(rom,[20005,20006,7402]),config,load_behaviours(rom),
                      motion=Motion(assets),entries=route(rom,assets),
@@ -127,6 +174,8 @@ def replay(rom, video, config, records, mode):
                       'states',sum(len(l.rows) for l in c.lanes),flush=True)
                 if mode!='omit-13':
                     print(summarize(joint(session,13)),flush=True)
+                if details:
+                    ambiguity(session)
         if 4734.933 not in cuts or session.zone!='F06':
             raise ValueError('missing last outdoor cut')
         # A diagnostic extension only. The player is still outdoors; do not
@@ -136,6 +185,8 @@ def replay(rom, video, config, records, mode):
         prior = session.bits
         c.solve([])
         suffix(session,prior)
+        if details:
+            ambiguity(session)
     except Unresolved as e:
         print(mode,'unresolved',now,str(e),flush=True)
     finally:
@@ -149,13 +200,14 @@ if __name__=='__main__':
         parser.add_argument(key,type=Path)
     parser.add_argument('--mode',choices=['baseline','early','omit-last','omit-13'],default='baseline')
     parser.add_argument('--upper',type=int,help='sensitivity only; not a certified F05 upper bound')
+    parser.add_argument('--details',action='store_true',help='terminal field/read partitions')
     args = parser.parse_args()
     cfg = json.loads(args.scenario.read_text())
     if args.upper is not None:
         cfg['entry_window'][1] = args.upper
     with args.records.open() as f:
         records = list(map(json.loads,f))
-    cuts = replay(args.rom,args.video,cfg,records,args.mode)
+    cuts = replay(args.rom,args.video,cfg,records,args.mode,args.details)
     # Compare to stored supports only AFTER inference has finished.
     for r in records:
         t = round(r['pts'],3)
