@@ -9,13 +9,13 @@ from functools import lru_cache
 import json
 from pathlib import Path
 
-from rom.rom_assets import nitro, narc, script
 from rta_birth_relation import birth_guards, read_groups
 from shrine import Tape
 
 
 def containers(files, key):
     """Draws only conditional on normal successful loading and registration."""
+    from rom.rom_assets import script
     counts = {}
     for table in ('randTBox.bin','randTTT.bin'):
         rows = list(script(files[table]))
@@ -77,6 +77,7 @@ def common_gain(steps,lo,hi):
 
 
 def analyze(rom,data,loads=False):
+    from rom.rom_assets import nitro, narc, script
     lo,hi = data['initial']
     if not 0<=lo<=hi<=3000 or not data['origin']:
         raise ValueError('expected a common origin and initial AT within 0..3000')

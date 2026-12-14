@@ -255,7 +255,17 @@ class Online:
         self.last = now
         self.parents = {Branch(str(tuple(offset))):{():self.bits} for offset in self.config['offsets']}
 
-    def observe(self, name, now, marker, objects):
+    def facing_at(self, t):
+        past = min(self.history,key=lambda pt:round(abs(pt[0]-(t-.35)),6))
+        future = min(self.history,key=lambda pt:round(abs(pt[0]-(t+.35)),6))
+        vx,vz = future[1]-past[1],future[2]-past[2]
+        length = math.hypot(vx,vz)
+        if length:
+            return round(Q*vx/length),0,round(Q*vz/length)
+        return None
+
+    def observe(self, name, now, marker, objects, *, on_join=None):
+        """Optionally expose supported edges before merging away known draw ages."""
         if self.blocked:
             return None
         if name not in ('F05','F06'):
@@ -301,12 +311,8 @@ class Online:
                         poses.append((t,px,pz))
                 steps = []
                 for t,px,pz in poses[-3:]:
-                    past = min(self.history,key=lambda pt:round(abs(pt[0]-(t-.35)),6))
-                    future = min(self.history,key=lambda pt:round(abs(pt[0]-(t+.35)),6))
-                    vx,vz = future[1]-past[1],future[2]-past[2]
-                    length = math.hypot(vx,vz)
-                    if length:
-                        facing = round(Q*vx/length),0,round(Q*vz/length)
+                    facing = self.facing_at(t)
+                    if facing is not None:
                         steps.append(opportunity(nodes,(px+dx,height,pz+dz),facing,self.config['tod'],time=t))
                 steps = ordered_steps(steps,self.events,self.last,now)
                 # Invert observed foot boxes against projected birth positions or
@@ -339,6 +345,9 @@ class Online:
                             if any(a.node in guards and (a.box,a.born_at) not in guards[a.node]
                                    for a in branch.actors):
                                 continue
+                            if on_join is not None:
+                                # The original parent distinguishes newly bound hidden actors.
+                                on_join(parent,reads,branch,mask,match)
                             join_offsets(result,linked,reads,branch,mask,tails)
                             if len(result) > self.config['branch_budget']:
                                 self.blocked = True
