@@ -11,7 +11,7 @@ from pathlib import Path
 
 from consumers import ordinary_profiles
 from field import Unresolved
-from field_slide import read_offsets
+from field_slide import _postorder, read_offsets
 from live import Online
 from monster_match import frames
 from player.approach import direction, route
@@ -42,6 +42,51 @@ def summarize(triples):
         per_z[z].add(a)
     return dict(triples=len(triples), A_by_Z={k:len(v) for k,v in sorted(per_z.items())},
                 A_by_B={k:len(v) for k,v in sorted(per_b.items())})
+
+
+def prefix_reads(session):
+    """Audit the first five F06 births on ALL surviving paths, not extrema."""
+    model = session.clocked.model
+    cache = {}
+    prefixes = defaultdict(set)
+    tracked = defaultdict(set)
+    offsets = set()
+    for lane in session.clocked.lanes:
+        for field,root in lane.rows.items():
+            px,_,pz = lane.walk.xyz
+            for a in field.actors:
+                if model.nodes[a.birth]['id']==2:
+                    offsets.add((a.pos[0]-px,a.pos[2]-pz))
+            for node in _postorder(root,cache,lambda n:(e.parent for e in n.edges)):
+                if not node.edges:
+                    cache[node] = {(0,()):node.bits}
+                    continue
+                rows = defaultdict(int)
+                for e in node.edges:
+                    for (y,seq),bits in cache[e.parent].items():
+                        valid = (bits << e.width) & e.mask
+                        if not valid:
+                            continue
+                        a = e.birth
+                        if a and len(seq)<5:
+                            seq += ((model.nodes[a.birth]['id'],a.group,y+a.b),)
+                        rows[y+e.width,seq] |= valid
+                assert union(rows.values())==node.bits
+                cache[node] = rows
+            for (y,seq),bits in cache[root].items():
+                for z in numbers(bits >> y):
+                    prefixes[z].add(seq)
+                    for a in field.actors:
+                        for track in a.tracks:
+                            tracked[z,track].add(model.nodes[a.birth]['id'])
+    if offsets:
+        print('ID2 relative XZ range (Q12)',[(min(v),max(v)) for v in zip(*offsets)])
+    print('prefixes',round(session.last,3),'entry count',len(prefixes),
+          'distinct prefixes',len(set.union(*prefixes.values())))
+    for z in (428,735,1107,2101,2909):
+        if z in prefixes:
+            print(z,'(node,group,B-Z)',sorted(prefixes[z]),'live track to birth IDs',
+                  {t:sorted(ids) for (entry,t),ids in tracked.items() if entry==z})
 
 
 def ambiguity(session):
@@ -169,6 +214,8 @@ def replay(rom, video, config, records, mode, details=False):
                 c.solve([])
             if report or empty:
                 cuts[round(now,3)] = session.bits
+            if details and report and round(now,3) in (4721.8,4725.933,4729.667,4734.933):
+                prefix_reads(session)
             if last:
                 print(mode,'last',session.bits.bit_count(),'paths',len(c.lanes),
                       'states',sum(len(l.rows) for l in c.lanes),flush=True)
