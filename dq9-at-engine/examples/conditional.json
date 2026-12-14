@@ -1,0 +1,20 @@
+{
+  "seed": 1,
+  "entry_window": [10, 13],
+  "fields": [{
+    "zone": 20001,
+    "before": [0],
+    "z_translation": [-32607, -32288],
+    "windows": [{
+      "steps": [
+        {"xyz": [174080,4096,-480], "facing": [0,0,-4096], "tod": 1, "optional": true},
+        {"xyz": [174080,4096,-480], "facing": [4096,0,0], "tod": 1, "optional": true}
+      ],
+      "player": [174080,4096,-480],
+      "boxes": [[56,-20480,-16384,8192,16384]],
+      "tail": [0]
+    }]
+  }],
+  "to_shrine": [18],
+  "warp_search": {"ticks": 2, "true_ms": 33, "updates": 91, "up": [30,55], "down": [0,10]}
+}

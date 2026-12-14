@@ -17,7 +17,7 @@ Q = 4096
 
 def read_nodes(path):
     """Read the same ROM path.gp2 member as field.cpp, in ROM order."""
-    data = Path(path).read_bytes()
+    data = path if isinstance(path, bytes) else Path(path).read_bytes()
     def u32(p):
         return struct.unpack_from("<I", data, p)[0]
     p = next((p for p in range(0, len(data)-7, 4)

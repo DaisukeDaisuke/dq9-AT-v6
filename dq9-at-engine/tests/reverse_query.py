@@ -96,7 +96,7 @@ def run():
             groups=[dict(species=1,score=.8,alternatives=[dict(species=56,score=.4)]),
                     dict(species=1,score=.6)]
             path.write_text(json.dumps([dict(frame=3,groups=groups)]),encoding="utf-8")
-            from pose_pipeline import detector_observations
+            from retired.pose_pipeline import detector_observations
             obs=detector_observations([dict(frame=3,groups=groups)],3)
             expected_scores={}
             for z,y,at,score in evaluate(prefix,obs,194290,0,80)["rank"]:

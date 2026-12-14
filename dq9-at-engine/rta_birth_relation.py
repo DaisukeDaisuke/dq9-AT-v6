@@ -15,7 +15,7 @@ Q = 4096
 
 
 def read_groups(path, zone):
-    b = Path(path).read_bytes()
+    b = path if isinstance(path, bytes) else Path(path).read_bytes()
     groups, current, active = [], None, None
     p = 16
     while p + 4 <= len(b):

@@ -1,103 +1,145 @@
-"""ROM + native screenshots -> correlated AT/path/Y model candidates.
-No DSM/DST/RAM or previous experiment data enters this process."""
-import argparse,base64,csv,json,pathlib,subprocess,sys
+"""Run conditional observation and D04M02 first-spawn queries on a JPN ROM."""
+import argparse
+import base64
 from collections import defaultdict
-ROOT=pathlib.Path(__file__).resolve().parent
-from rom.rom_assets import Assets,nitro
-from player.minimap_vision import MapAdapter
-from player.estimate import estimate
-from player.observations import read_frames
-from player.hypotheses import paths
-import numpy as np
-import cv2
-from vision import extract,baseline
+import json
+from pathlib import Path
+import subprocess
 
-def resources(rom,out):
-    out.mkdir();b=pathlib.Path(rom).read_bytes();fs=nitro(b)
-    def get(k):a,z=fs[k];return b[a:z]
-    for k in ('encfld.bin','encmons.bin','fld_mons_data.bin'):(out/k).write_bytes(get('data/prm/'+k))
-    members=dict(json.loads(subprocess.check_output(['node',str(ROOT/'rom/gp2_bridge.cjs')],input=get('data/pack_lv5/path.gp2'))))
-    for k in ('F01P00.bin','F02P00.bin','F63P00.bin'):(out/k).write_bytes(base64.b64decode(members[k]))
+from player.node_domains import read_nodes
+from rta_birth_relation import read_groups
+from shrine import Branch, Tape, first_spawn, numbers, opportunity, sightings, update
 
-def image_evidence(a,meta,out):
-    teachers=out/'teachers';teachers.mkdir();sp=set()
-    for zone in sorted({m['zone'] for m in meta.values()}):sp.update(extract.map_species(a.rom,zone)[0])
-    for id,name,k,v,t,billboard,pose in extract.extract(a.rom,sp,a.temporal):
-        for yaw in range(16):cv2.imwrite(str(teachers/(f'{id}-{yaw}-35.png' if pose=='bind' else f'{id}-{yaw}-35-{pose}.png')),extract.mask(v,t,yaw*np.pi/8,np.deg2rad(35)))
-    bank=list(baseline.templates(teachers,a.temporal));rows=[];evidence=[];tracks=[]
-    if not bank:raise ValueError('no ROM teacher templates')
-    if a.temporal:
-        from vision import probe,temporal
-        temporal.init(a.frames,teachers)
-        # Reuse the exact relative-colour extractor; prepare only used masks.
-        probe.BANK=[(s,ang,m,w,None) for s,ang,m,w in bank]
-    for file in sorted(pathlib.Path(a.frames).glob('*.ppm'),key=lambda p:int(p.stem)):
-        frame=int(file.stem)
-        if frame%a.stride:continue
-        im=cv2.imread(str(file))[192:];groups=baseline.detect(im,bank,a.temporal);selected=groups[:a.proposals]
-        if a.temporal:
-            flat=[alt for g in selected for alt in [g]+g.get('alternatives',[])]
-            for alt in flat:
-                idx=alt['template'];s,ang,m,w,prep=probe.BANK[idx]
-                if prep is None:probe.BANK[idx]=(s,ang,m,w,probe.prep(m))
-                alt.update(probe.added(im,alt))
-            if all((pathlib.Path(a.frames)/f'{frame+d}.ppm').exists() for d in temporal.OFF):
-                enriched=temporal.scan(dict(seq=None,frame=frame,groups=flat))['groups']
-                for alt,extra in zip(flat,enriched):alt.update(extra)
-        rows.append(dict(frame=frame,groups=selected))
-        for gi,g in enumerate(selected):
-            for alt in [g]+g.get('alternatives',[]):
-                evidence.append((frame,alt['species'],max(0.,float(alt['score']))) )
-                tracks.append((f'G_{frame}_{gi}',frame,alt['species'],max(0.,float(alt['score']))))
-    (out/'observations.json').write_text(json.dumps(rows,ensure_ascii=False),encoding='utf-8');(out/'evidence.tsv').write_text(''.join(f'{f}\t{s}\t{w}\n' for f,s,w in evidence),encoding='utf-8')
-    # Per-frame recognition alternatives are not verified identities. Never
-    # assert that two groups are distinct or that all groups are true objects.
-    (out/'tracks.tsv').write_text(''.join(f'{i}\t{f}\t{s}\tspecies\tw={w}\n' for i,f,s,w in tracks),encoding='utf-8')
 
-def summarize(out,meta):
-    best=defaultdict(float);zbest=defaultdict(float);n=0;ac=set();status=defaultdict(int);best_score=-1;groups=defaultdict(lambda:defaultdict(set))
-    with (out/'candidates.tsv').open() as f:
-        for r in csv.DictReader(f,delimiter='\t'):
-            n+=1;score=float(r['score']);best[r['path']]=max(best[r['path']],score);zbest[int(r['Z'])]=max(zbest[int(r['Z'])],score);ac.add(int(r['A_model']));status[r['status']]+=1;best_score=max(best_score,score)
-            for g in r.get('track_history','').split(';'):
-                if not g:continue
-                id,kind,births=g.split(':');groups[id][kind].add(int(r['Z']))
-                if births:groups[id]['concrete_birth_match'].add(int(r['Z']))
-    summary=dict(certified=False,reason='conditional entry-rooted model only; unknown entry/occupancy, incomplete field model, sampled paths/clock, heuristic image evidence; no hard exclusions',unknown_history_unresolved=True,joint=n,initial_at=len(zbest),model_current_at=len(ac),paths=len(meta),best_score=best_score,top_paths=[p for p,v in best.items() if v==best_score],top_z=[z for z,v in zbest.items() if v==best_score],status=dict(status),path_scores=dict(best),path_parameters=meta)
-    (out/'summary.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2),encoding='utf-8');print(json.dumps({k:v for k,v in summary.items() if k not in ('path_parameters','path_scores','top_z','top_paths')},ensure_ascii=False))
-    (out/'history_summary.json').write_text(json.dumps(dict(certified=False,meaning='per detector group, alternative species; no independent identity or certainty claimed; not a hard filter',groups={g:{k:len(v) for k,v in d.items()} for g,d in groups.items()}),indent=2),encoding='utf-8')
+def resources(path, zones):
+    from rom.rom_assets import nitro
+    rom = Path(path).read_bytes()
+    fs = nitro(rom)
+    enc = rom[slice(*fs['data/prm/encfld.bin'])]
+    gp = rom[slice(*fs['data/pack_lv5/path.gp2'])]
+    bridge = Path(__file__).parent / 'rom/gp2_bridge.cjs'
+    members = dict(json.loads(subprocess.check_output(['node', str(bridge)], input=gp)))
+    result = {}
+    for zone in zones:
+        key = 'D04P02.bin' if zone == 7402 else f'F{zone-20000:02}P00.bin'
+        result[zone] = read_nodes(base64.b64decode(members[key])), read_groups(enc, zone)
+    return result
 
-def main():
-    if len(sys.argv)>1 and sys.argv[1]=="reverse-pose":
-        from reverse_pose import main as reverse_main
-        return reverse_main(sys.argv[2:])
-    if len(sys.argv)>1 and sys.argv[1]=="rank-pose":
-        from rank_pose import main as rank_main
-        return rank_main(sys.argv[2:])
-    if len(sys.argv)>1 and sys.argv[1] in ("build-pose","observe-pose"):
-        from pose_pipeline import main as pose_main
-        return pose_main(sys.argv[1:])
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('rom');p.add_argument('frames');p.add_argument('out',type=pathlib.Path);p.add_argument('--seed',required=True);p.add_argument('--lo',type=int,required=True);p.add_argument('--hi',type=int,required=True)
-    p.add_argument('--clock',type=int,nargs='+',required=True);p.add_argument('--height',type=int,nargs='+',required=True);p.add_argument('--active',type=int,nargs='+',required=True);p.add_argument('--entry-draws',type=int,nargs='+',default=[0],help='hypothesized pre-field initialization consumption, not a universal constant');p.add_argument('--phase',type=int,nargs='+',default=[0,1]);p.add_argument('--tod',type=int,nargs='+',default=[0,1]);p.add_argument('--offset',type=int,nargs='+',default=[-128,0,128]);p.add_argument('--lag',type=int,nargs='+',default=[-3,0,3]);p.add_argument('--stride',type=int,default=30);p.add_argument('--proposals',type=int,default=8);p.add_argument('--temporal',action='store_true',help='regenerate animated bank and attach relative colour/temporal diagnostics; no unvalidated classifier')
-    p.add_argument('--feedback-rounds',type=int,choices=[0],default=0,help='legacy compatibility: only 0 is allowed; retrospective feedback is disconnected')
-    a=p.parse_args();a.out=a.out.resolve();a.out.mkdir(parents=True,exist_ok=False)
-    if a.stride<1 or a.proposals<1:raise ValueError('positive stride/proposals required')
-    if set(a.clock)!={0}:p.error('entry-rooted run requires --clock 0; nonzero mid-field calibration is not an entry condition')
-    if min(a.active)<1 or min(a.entry_draws)<0:p.error('invalid active frame or entry consumption')
-    nums=sorted(int(f.stem) for f in pathlib.Path(a.frames).glob('*.ppm'))
-    if nums!=list(range(1,len(nums)+1)):raise ValueError('frames must be 1.ppm ... N.ppm without gaps')
-    assets=Assets(a.rom);r=estimate(assets,MapAdapter(assets),read_frames(a.frames));(a.out/'player.json').write_text(json.dumps(r,ensure_ascii=False),encoding='utf-8');meta=paths(a,assets,r,a.out)
-    if not meta:
-        # The unknown earlier lifetime is not an empty candidate set.
-        summary=dict(certified=False,status='UNRESOLVED_HISTORY',candidate_range=[a.lo,a.hi],
-                     current_at_unknown=True,reason='missing entry/trajectory; virtual root not yet expanded')
-        (a.out/'summary.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2),encoding='utf-8')
-        print(json.dumps(summary,ensure_ascii=False));return
-    resources(a.rom,a.out/'rom');image_evidence(a,meta,a.out)
-    (a.out/'parameters.json').write_text(json.dumps({k:str(v) if isinstance(v,pathlib.Path) else v for k,v in vars(a).items()},ensure_ascii=False,indent=2),encoding='utf-8')
-    binary=a.out/'engine';subprocess.run(['g++','-std=c++20','-O3',str(ROOT/'src/engine.cpp'),'-o',str(binary)],check=True)
-    # AT is not certified by this engine. The image-derived paths are inputs,
-    # not coordinates to be revised from a ranking over unconfirmed ATs.
-    subprocess.run([str(binary),str(a.out/'rom'),str(a.out/'hypotheses.tsv'),str(a.out/'evidence.tsv'),a.seed,str(a.lo),str(a.hi),str(a.out/'candidates.tsv'),'--tracks',str(a.out/'tracks.tsv')],check=True)
-    summarize(a.out,meta)
-if __name__=='__main__':main()
+
+def union(values):
+    result = 0
+    for bits in values:
+        result |= bits
+    return result
+
+
+def gaps(values):
+    if not values or any(type(v) is not int or v < 0 for v in values):
+        raise ValueError('explicit nonnegative draw alternatives required')
+    return sorted(set(values))
+
+
+def observed(tape, nodes, groups, parents, window):
+    # Quantize by identical decisions, not representative coordinates. Retain
+    # which original translations each decision supports across updates.
+    cache = {}
+    result = defaultdict(int)
+    for (z, parent), previous in parents.items():
+        def translated(xyz):
+            x, y, base = xyz
+            return x, y, base+z
+        steps = tuple(opportunity(nodes, translated(p['xyz']), p['facing'], p['tod'],
+                                  p['optional']) for p in window['steps'])
+        for match in sightings(nodes, translated(window['player']), window['boxes']):
+            for d in gaps(window['tail']):
+                key = parent, previous, steps, tuple(sorted(match.items())), d
+                if key not in cache:
+                    cache[key] = update(tape, nodes, groups, parent, previous, steps, match, d)
+                for branch, bits in cache[key].items():
+                    result[z, branch] |= bits
+    return result
+
+
+def warp_traces(rom, search):
+    """Free floor, one leader, position sampled after the movement update."""
+    from player.movement import Motion, State, TAU
+    from rom.rom_assets import Assets
+    assets = Assets(rom)
+    warp, = (w for w in assets.entries['D04M02'] if w['source'] == 'D04M01')
+    x, y, z = warp['raw']
+    motion = Motion(assets)
+    ticks, dt, length = search['ticks'], search['true_ms'], search['updates']
+    if not 1 <= ticks <= 3 or not 1 <= dt <= 50 or length <= 0:
+        raise ValueError('invalid timing hypothesis')
+    for up in search['up']:
+        for down in search['down']:
+            if min(up, down) < 0 or up + down > length:
+                raise ValueError('invalid button duration')
+            state = State(x, z, warp['facing'], 0)
+            trace = []
+            for i in range(length):
+                direction = assets.dpad[0] if i < up else assets.dpad[1] if i < up+down else None
+                state = motion.step(state, direction, ticks)
+                si, co = map(int, motion.table[(state.yaw << 12) // TAU])
+                trace.append((dt, (state.x, y, state.z), (si, 0, co)))
+            yield f'up:{up} down:{down} release', trace
+
+
+def solve(data, maps, extra_plans=()):
+    lo, hi = data['entry_window']
+    if not 0 <= lo <= hi or not data['fields']:
+        raise ValueError('expected entry search window and observed fields')
+    entry = ((1 << (hi-lo+1))-1) << lo
+    cap = hi
+    for field in data['fields']:
+        cap += max(gaps(field['before']))
+        cap += sum(3*len(w['steps']) + max(gaps(w['tail'])) for w in field['windows'])
+    plans = list(extra_plans)
+    for plan in data.get('plans', []):
+        trace = []
+        for repeat, dt, position, facing in plan['updates']:
+            if repeat < 1:
+                raise ValueError('invalid repetition')
+            trace.extend([(dt, position, facing)] * repeat)
+        plans.append((plan['name'], trace))
+    if not plans:
+        raise ValueError('supply a warp search or explicit plans')
+    cap += max(gaps(data['to_shrine'])) + 1 + 2*max(len(trace) for _, trace in plans)
+    tape = Tape(data['seed'], cap)
+    report = dict(certified=False, scope='conditional_window_first_birth', observations=[])
+    for field in data['fields']:
+        nodes, groups = maps[field['zone']]
+        lo_z, hi_z = field['z_translation']
+        if hi_z < lo_z or not field['windows']:
+            raise ValueError('expected nonempty pose domain and observations')
+        # Each field explicitly asserts a fresh empty occupancy and independent gap.
+        entry = union(entry << d for d in gaps(field['before']))
+        parents = {(z, Branch(str(field['zone']))): entry for z in range(lo_z, hi_z+1)}
+        for window in field['windows']:
+            parents = observed(tape, nodes, groups, parents, window)
+            entry = union(parents.values())
+            report['observations'].append(dict(zone=field['zone'], current=list(numbers(entry)),
+                                               translations=len({z for z, _ in parents})))
+            if not entry:
+                report['status'] = 'no_match_under_assumptions'
+                return report
+    shrine = union(entry << d for d in gaps(data['to_shrine']))
+    nodes, (group,) = maps[7402]
+    results = [dict(name=name, **first_spawn(tape, shrine, nodes, group, trace))
+               for name, trace in plans]
+    best = min((p['worst_ms'] for p in results if p['common']), default=None)
+    report.update(shrine_entry=list(numbers(shrine)), plans=results,
+                  fastest_common=[p['name'] for p in results if p['common'] and p['worst_ms'] == best],
+                  status='conditional_hit' if best is not None else 'unresolved')
+    return report
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('rom', type=Path)
+    parser.add_argument('query', type=Path)
+    args = parser.parse_args()
+    query = json.loads(args.query.read_text(encoding='utf-8'))
+    zones = {f['zone'] for f in query['fields']} | {7402}
+    extra = warp_traces(args.rom, query['warp_search']) if 'warp_search' in query else ()
+    print(json.dumps(solve(query, resources(args.rom, zones), extra), ensure_ascii=False, indent=2))
