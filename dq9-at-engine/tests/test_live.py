@@ -76,6 +76,12 @@ class LiveTests(unittest.TestCase):
         c.solve([])
         self.assertEqual(s.bits,1<<14)
         self.assertEqual(c.lanes[0].sweep.index,1)
+        # Continuing positive evidence reads the old B without adding a trial.
+        spec['continuations'] = 'active'
+        obj = dict(samples=3,species=56,foot=[60,145],track=7,new_configuration=False)
+        report = s.observe('F05',0,marker,[obj])
+        self.assertEqual(report['witnesses'][0]['matched'][0]['B'],14)
+        self.assertEqual(s.bits,1<<14)
         s.observe('dark',1,None,[])
         self.assertEqual(c.lanes[0].sweep.index,1)
         c.cue(3,0)

@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from consumers import ordinary_profiles
-from live import Online
+from live import Online, relative_box
 from monster_match import frames
 from player.approach import direction, route
 from player.movement import Motion
@@ -19,7 +19,30 @@ def snapshot(session):
             for l in session.clocked.lanes]
 
 
+def stationarity(session, objects):
+    """Distance outside the next box if the previously bound actor stood still."""
+    margin = session.clocked.cfg.get('foot_margin',0)
+    for obj in objects:
+        if obj['samples']<2 or obj['species'] is None:
+            continue
+        sp,x0,x1,z0,z1 = relative_box(obj)
+        errors = set()
+        for lane in session.clocked.lanes:
+            x,_,z = lane.walk.xyz
+            for field in lane.rows:
+                for actor in field.actors:
+                    if obj['track'] not in actor.tracks:
+                        continue
+                    dx,dz = actor.pos[0]-x,actor.pos[2]-z
+                    errors.add((lane.walk.path.phase,actor.pos[2],dz,
+                                max(0,x0-dx-margin,dx-x1-margin),max(0,z0-dz-margin,dz-z1-margin)))
+        print('stationary',obj['track'],sp,'relative Z',z0-margin,z1+margin,
+              '(phase,Z,dZ,x miss,z miss)',sorted(errors))
+
+
 def audit(rom, video, config, records):
+    # Compare the nine configuration cuts, then test additional evidence.
+    config = dict(config,clocked=dict(config['clocked'],continuations=False))
     assets = Assets(rom)
     maps = resources(rom,[20005,20006,7402])
     rules = load_behaviours(rom)
@@ -56,6 +79,7 @@ def audit(rom, video, config, records):
             if report:
                 print('later',round(now,3),report['status'],report.get('count'))
                 if split.blocked:
+                    stationarity(split,record['objects'])
                     break
             continue
         a,b = [s.observe(name,now,record['player_xz'],record['objects']) for s in (normal,split)]

@@ -210,8 +210,11 @@ class Approach:
         for obj in objects:
             self.first.setdefault(obj['track'],now)
         hits = [o for o in objects if o['samples']>=2 and o['species'] is not None]
-        if not hits or not (self.cfg.get('continuations') or any(o.get('new_configuration',o['samples']==2)
-                                                               for o in hits)):
+        mode = self.cfg.get('continuations',False)
+        # In active mode the gap starts at loss of the input cue. Neither
+        # extrapolate the walk nor silently ignore a NEW configuration there.
+        continuing = mode is True or (mode=='active' and self.sample and not self.ended)
+        if not hits or not (continuing or any(o.get('new_configuration',o['samples']==2) for o in hits)):
             return None
         if not self.sample or self.ended:
             raise Unresolved('missing_input')
