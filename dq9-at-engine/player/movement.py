@@ -36,13 +36,25 @@ class Motion:
         # v4 Vector3fix_Normalize (func_020c2f18): emulate the integer
         # divider/square-root path before indexing the atan LUT.
         x,z=int(dx)<<12,int(dz)<<12;sq=x*x+z*z;f=((1<<56)//sq)*math.isqrt(sq<<2)
-        x,z=((f*v+(1<<44))>>45 for v in (x,z));a,b=abs(x),abs(z)
+        x,z=((f*v+(1<<44))>>45 for v in (x,z))
+        return self.bearing(x,z)
+    def bearing(self,x,z):
+        """Atan LUT on already normalized Q12 components (including 3D normals)."""
+        if x==z==0:return 0
+        dx,dz=x,z
+        a,b=abs(x),abs(z)
         if a==b:angle=3217
         elif a<b:angle=int(self.atan[min(128,div(a,b)>>5)])
         else:angle=6434-int(self.atan[min(128,div(b,a)>>5)])
         if dz<0:angle=PI-angle
         if dx<0:angle=-angle
         return angle%TAU
+    def travel(self, yaw, target, speed, turn, ticks):
+        """Flat constant-speed actor, before the next target is selected."""
+        yaw = (yaw+max(-turn*ticks,min(turn*ticks,diff(yaw,target))))%TAU
+        distance = mul(speed,4096-div(abs(diff(yaw,target)),PI))*ticks
+        si,co = map(int,self.table[(yaw<<12)//TAU])
+        return yaw,mul(si,distance),mul(co,distance)
     def step(self,s,target,ticks,run=True,instant_target=False):
         # Rotate first, use OLD speed for this displacement, then update speed.
         if target is None:target=s.yaw;run=False

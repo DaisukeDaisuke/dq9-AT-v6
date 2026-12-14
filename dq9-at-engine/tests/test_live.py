@@ -45,6 +45,52 @@ class LiveTests(unittest.TestCase):
         slots = ordered_steps(steps,[(.5,(2,)),(1.,(0,2)),(2.,(1,)),(3.,(5,))],0.,2.)
         self.assertEqual([s.after for s in slots],[(2,),(0,2),(1,)])
 
+    def test_clocked_dark_handoff_keeps_scan_and_input_support(self):
+        from live import Online, arrival
+        from tests.test_field import GROUP12,NODES,P,Q,RULES
+
+        class Still:
+            table = [(0,Q)]*4096
+            def step(self,state,goal,ticks):
+                return state
+            def bearing(self,x,z):
+                return 0
+
+        entries = {name:dict(xyz=P,yaw_signed=0) for name in ('F05','F06')}
+        spec = dict(phases=[0],homes=['global'],yaw_offsets=[-36,36],
+                    start_ms=dict(F05=[950],F06=[0]),profiles=[dict(true_ms=50,ticks=2)],
+                    marker_margin=0,sweep=dict(phases=[dict(sweep=30,index=0,seconds=59.99)]))
+        cfg = dict(entry_window=[12,12],seed=1,draw_budget=64,tod=1,branch_budget=32,
+                   gaps={'F05>F06':[1]},clocked=spec)
+        maps = {n:(NODES,[GROUP12]) for n in (20005,20006)}
+        kw = dict(motion=Still(),entries=entries,profiles={1:(30,1,4)})
+        with self.assertRaises(ValueError):
+            Online(maps,dict(cfg,tail=[0]),RULES,**kw)
+        s = Online(maps,cfg,RULES,**kw)
+        c = s.clocked
+        # Hold H, facing +Z. A stationary marker does not suppress generation.
+        marker = [(P[i],P[i]) for i in (0,2)]
+        c.cue(0,0)
+        s.observe('F05',0,marker,[])
+        c.lanes.pop()  # previously rejected input correction cannot reappear
+        c.solve([])
+        self.assertEqual(s.bits,1<<14)
+        self.assertEqual(c.lanes[0].sweep.index,1)
+        s.observe('dark',1,None,[])
+        self.assertEqual(c.lanes[0].sweep.index,1)
+        c.cue(3,0)
+        s.observe('F06',3,marker,[])
+        c.solve([])
+        lane, = c.lanes
+        self.assertEqual(lane.walk.path.yaw_offset,-36)
+        self.assertEqual((s.bits,lane.sweep.index),((1<<15)|(1<<17),2))
+        self.assertTrue(all(not f.actors and f.clock==50 for f in lane.rows))
+        self.assertEqual(arrival(s,[])['status'],'unknown_entry_consumption')
+        c.cue(3+1/60,None)
+        c.cue(3+2/60,0)
+        self.assertEqual(s.observe('F06',3.04,marker,[])['status'],'interrupted_input')
+        self.assertEqual(arrival(s,[])['status'],'unresolved_observations')
+
     def test_no_invented_shrine_at(self):
         from live import Online,arrival
         config = dict(entry_window=[10,13],seed='0x32741',draw_budget=64,offsets=[[0,0]])

@@ -17,7 +17,7 @@ python3 rom/renderer/bank.py "$ROM" "$OUT/route.npz" --zones 20001 20002 20003 2
 python3 -m validation.scan_route "$OUT/review" --rom "$ROM" --video "$VIDEO" --bank "$OUT/route.npz" > "$OUT/route.jsonl"
 python3 -m validation.scan_route "$OUT/review" --gallery "$OUT/route.jsonl"
 python3 -m validation.scan_route "$OUT/review" --contact 60
-python3 route_floor.py "$ROM" examples/route-evidence.json --scenario-out "$OUT/small.json"
+python3 route_floor.py "$ROM" examples/route-evidence.json --legacy --scenario-out "$OUT/small.json"
 python3 live.py "$VIDEO" "$OUT/route.npz" --rom "$ROM" --start 4701 --seconds 45 --scenario "$OUT/small.json" > "$OUT/bounded.jsonl"
 python3 -m validation.replay_configurations "$ROM" "$OUT/small.json" "$OUT/bounded.jsonl"
 ```

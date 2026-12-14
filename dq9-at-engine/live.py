@@ -17,8 +17,12 @@ from rom.rom_assets import Assets
 from rta_node_input import marker_box, register
 from run import resources, union, warp_traces
 from shrine import Actor, Branch, Opportunity, Tape, opportunity, update, numbers, species_mask, first_spawn
-from consumers import between, entry_draws, entry_floor, pickup_schedule
+from consumers import between, entry_draws, entry_floor, ordinary_profiles, pickup_schedule
 from reaction import load_behaviours, reachable
+from approach import Approach
+from field import Unresolved
+from player.approach import direction, route as approach_entries
+from player.movement import Motion
 
 
 SHRINE_PAD = (64,160)
@@ -215,7 +219,7 @@ def ordered_steps(steps, events, start, end):
 
 class Online:
     """Finite diagnostic hypotheses, not guaranteed coverage of the true AT."""
-    def __init__(self, maps, config, rules=None, events=()):
+    def __init__(self, maps, config, rules=None, events=(), *, motion=None, entries=None, profiles=None):
         self.events = events
         self.rules = rules or {}
         self.maps = maps
@@ -234,6 +238,11 @@ class Online:
         self.last = None
         self.started = None
         self.unmatched = []
+        self.clocked = None
+        if 'clocked' in config:
+            if motion is None or not entries or profiles is None:
+                raise ValueError('clocked scenario requires ROM motion, transfers and pickup profiles')
+            self.clocked = Approach(self,motion,entries,profiles)
 
     def enter(self, name, now):
         if name == self.zone:
@@ -268,6 +277,14 @@ class Online:
         """Optionally expose supported edges before merging away known draw ages."""
         if self.blocked:
             return None
+        if self.clocked:
+            try:
+                return self.clocked.observe(name,now,marker,objects,relative_box)
+            except Unresolved as exc:
+                self.blocked = True
+                self.unmatched.append(now)
+                return dict(status=str(exc),previous_pts=self.last,previous_count=self.bits.bit_count(),
+                            certified=False)
         if name not in ('F05','F06'):
             if name == 'dark':
                 self.history.clear()
@@ -405,7 +422,8 @@ def encounter_species(maps):
 
 def stream(args):
     matcher = load_matcher(args.bank,args.threshold)
-    route = Route(Assets(args.rom),load_font(args.rom))
+    assets = Assets(args.rom)
+    route = Route(assets,load_font(args.rom))
     maps = resources(args.rom,[20005,20006,7402])
     allowed = encounter_species(maps)
     session = None
@@ -413,7 +431,12 @@ def stream(args):
     if args.scenario:
         config = json.loads(args.scenario.read_text(encoding='utf-8'))
         events = pickup_schedule(args.rom,config['pickup']) if 'pickup' in config else ()
-        session = Online(maps,config,load_behaviours(args.rom),events)
+        extra = {}
+        if 'clocked' in config:
+            spring = config['clocked']['sweep']['spring']
+            extra = dict(motion=Motion(assets),entries=approach_entries(args.rom,assets),
+                         profiles=ordinary_profiles(args.rom,spring))
+        session = Online(maps,config,load_behaviours(args.rom),events,**extra)
         if 'warp_search' in config:
             plans = list(warp_traces(args.rom,config['warp_search']))
     configurations = Configurations() if isinstance(matcher,RomMatcher) else None
@@ -423,6 +446,8 @@ def stream(args):
     announced = False
     start_clock = None
     for pts,(top,bottom) in frames(args.source,args.start,args.seconds,args.paced):
+        if session and session.clocked and not session.blocked and not announced:
+            session.clocked.cue(pts,direction(bottom))
         if pts-last < 1/args.hz - 1e-6:
             continue
         last = pts

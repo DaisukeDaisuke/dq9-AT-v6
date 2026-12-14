@@ -1,0 +1,19 @@
+{
+  "seed": "0x32741", "entry_window": [180, 3000], "draw_budget": 1024,
+  "scope": "Conditional chapter 52 window and chapter 54 transfers; not an AT certificate",
+  "tod": 1, "branch_budget": 4096,
+  "gaps": {"F05>F06": [0,1,2,3,4,5,6,7,8]},
+  "clocked": {
+    "phases": [0,1], "homes": ["global"], "yaw_offsets": [-72,-36,0,36,72],
+    "start_ms": {
+      "F05": [-300,-200,-100,0,100,200,300,400,500,600,700,800,900],
+      "F06": [-300,-200,-100,0,100,200,300,400,500,600,700,800,900]
+    },
+    "profiles": [{"true_ms":33,"ticks":2},{"true_ms":34,"ticks":2}],
+    "marker_margin": 4096, "foot_margin": 2048,
+    "sweep": {
+      "spring": 0,
+      "phases": [{"sweep":29,"seconds":0,"index":0}, {"sweep":30,"seconds":31,"index":0}]
+    }
+  }
+}

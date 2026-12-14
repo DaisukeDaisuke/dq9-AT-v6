@@ -1,5 +1,7 @@
 # やり残し・次の担当者への引継ぎ
 
+**更新：[57章の接続と未解決条件](dq9-at-engine/docs/57-clocked-approach.md)を優先。** `route_floor.py --scenario-out` は時計・未観測移動・採取込みの有限仮説を出力。旧214件は `--legacy`。4733.200秒では条件付きB=2939、Aは2941〜2969の奇数15件。30個の空境界追加では全支持一致。しかし4733.333秒の同一trackを追加すると矛盾。採取初期位相、主人公軌跡・地形・同行者、ID25の生成点と足元投影を検査すること。15件は真値保証なし。広間への総差・最速操作は引き続き未解決。
+
 **実装基点：`478d0bf`（下限）、`33a9722`（ROM映像認識）。** 目標は「ふういんのほこら」でメタルスライムを実際に最速スポーンさせること。**未達**。このファイルは未完の間、更新して残す。完了したときだけ根拠を `dq9-at-engine/docs/` に残し、`git rm UNFINISHED_WORK.md` してコミット・pushする。
 
 次に読む順：`AGENTS.md` → [36章](dq9-at-engine/docs/36-metal-slime-window.md) → [34章](dq9-at-engine/docs/34-at-identification-first.md) → **[54章：最新の訂正・JPNソースと実動画の証拠](dq9-at-engine/docs/54-entry-evidence.md)** → [52章：初進入からの連続下限](dq9-at-engine/docs/52-route-floor.md) → [51章：ROMテンプレートと地名文字照合](dq9-at-engine/docs/51-rom-vision.md)。時刻は[46章のMP4](dq9-at-engine/docs/46-rta-timeline.md)のファイル秒。`DQ9RTA_merged.mkv`、配信時計、ゲーム内時計とは別。

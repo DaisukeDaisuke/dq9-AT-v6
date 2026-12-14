@@ -144,12 +144,14 @@ def main():
     p.add_argument('rom',type=Path)
     p.add_argument('ledger',type=Path)
     p.add_argument('--loads',action='store_true',help='assume successful ordinary container loads')
-    p.add_argument('--scenario-out',type=Path,help='write separate conditional approach scenario')
+    p.add_argument('--scenario-out',type=Path,help='write conditional clocked approach scenario')
+    p.add_argument('--legacy',action='store_true',help='write the chapter 55 observation-cut baseline instead')
     args = p.parse_args()
     data = json.loads(args.ledger.read_text(encoding='utf-8'))
     report = analyze(args.rom,data,args.loads)
     if args.scenario_out:
-        cfg = json.loads(Path(__file__).with_name('examples').joinpath('live-hypothesis.json').read_text())
+        template = 'live-hypothesis.json' if args.legacy else 'clocked.json'
+        cfg = json.loads(Path(__file__).with_name('examples').joinpath(template).read_text())
         cfg['seed'] = data['seed']
         if report['lower']>3000:
             raise ValueError('conditional approach window exhausted')

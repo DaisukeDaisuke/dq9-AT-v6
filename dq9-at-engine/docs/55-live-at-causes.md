@@ -98,7 +98,7 @@ JPN v4の `src/Combat/Main/func_020733d8.cpp:120–129,404–410,495–530` を�
 ROM=../../tool/baserom_dqix_jpn.nds
 VIDEO=$(find ../../tool -name '*qJJclQfjXu8*.mp4' -print -quit)
 OUT=$(mktemp -d)
-python3 -B route_floor.py "$ROM" examples/route-evidence.json --scenario-out "$OUT/small.json"
+python3 -B route_floor.py "$ROM" examples/route-evidence.json --legacy --scenario-out "$OUT/small.json"
 python3 -B rom/renderer/bank.py "$ROM" "$OUT/route.npz" --zones 20001 20002 20003 20004 20005 20006 20038 7101 7102 7103 7104 7105 7301 7302 7303 7304 7305 7306 7307 7402
 /usr/bin/time -v python3 -B live.py "$VIDEO" "$OUT/route.npz" --rom "$ROM" --start 4701 --seconds 60 --paced --scenario "$OUT/small.json" > "$OUT/live.jsonl"
 python3 -B -m validation.read_spacing "$ROM" "$OUT/small.json" "$OUT/live.jsonl"

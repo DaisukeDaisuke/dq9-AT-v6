@@ -14,7 +14,8 @@ import numpy as np
 
 from player.minimap_vision import arrow
 from player.movement import Motion, State, TAU, q
-from rom.rom_assets import Assets, fixed, lz, narc, nitro, script
+from player.approach import direction, route
+from rom.rom_assets import Assets
 from rta_node_input import register
 from run import resources
 from shrine import opportunity
@@ -26,52 +27,6 @@ WINDOWS = {'F05': (4701,4717), 'F06': (4718,4739), 'D04': (4740,4743),
 SAMPLES = (4693.8,4694.4,4700,4701.2,4701.4,4704.133,4711.333,4716,
            4718.25,4718.5,4722,4725.267,4729,4730.5,4733.2,4735,4738,4741,
            4742,4744.5,4751,4754,4757,4758)
-
-
-def route(rom, assets):
-    """Read all five transfers, including the type-2 D04 door, not just exits."""
-    data = rom.read_bytes()
-    fs = nitro(data)
-    def get(name):
-        return data[slice(*fs['data/map/'+name])]
-    row, = [v for op,v in script(get('looladata.bin'))
-            if op == 103 and v[2] == 'ベクセリア' and v[4] == 20005]
-    result = {'F05': ('looladata:103',row[6:9],row[5])}
-    for src,dst in zip(('F05','F06','D04','D04M01'), ('F06','D04','D04M01','D04M02')):
-        choices = []
-        for name,blob in narc(get(src+'.ambl')):
-            if not name.endswith('.bmbl'):
-                continue
-            feature = None
-            for op,v in script(lz(blob) if blob[0] == 16 else blob):
-                if op == 115:
-                    feature = v[0]
-                if op == 114 and v[8] == dst:
-                    choices.append((name+':114',v[11:14],v[14]))
-                if (op == 116 and feature == 2 and len(v) >= 11 and v[2]&8 and v[4] == dst):
-                    choices.append((name+':116',v[7:10],v[10]))
-        result[dst], = choices
-    entries = {}
-    for key,(source,xyz,yaw) in result.items():
-        cfg = assets.configs[key]
-        raw = list(map(fixed,xyz))
-        mini = [o+q(raw[j],cfg['scale']) for o,j in zip(cfg['origin'],(0,2))]
-        entries[key] = dict(source=source,xyz=raw,yaw_signed=fixed(yaw),map_pixel=mini)
-    return entries
-
-
-def direction(bottom):
-    """Diagnostic blue ray from the outdoor ring. Not proof of an input mode."""
-    b,g,r = cv2.split(bottom.astype(np.int16))
-    y,x = np.where((b>192) & (b-r>120) & (g-r>52) & (b-g>27))
-    x,y = x-127,y-101
-    d = x*x+y*y
-    if len(x)<=50 or d.min()>=100 or d.max()<225:
-        return None
-    v = np.column_stack((x[d>100],y[d>100]))
-    axis = np.linalg.eigh(v.T@v)[1][:,-1]
-    axis *= np.sign(v.mean(axis=0)@axis)
-    return round(np.arctan2(*axis)*4096) % TAU
 
 
 def capture(video):

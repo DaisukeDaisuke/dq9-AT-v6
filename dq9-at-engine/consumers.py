@@ -72,13 +72,15 @@ def f32(v):
 class Sweep:
     """One shared clock; call only when the field routine actually executes.
 
-    sweep=0 is the initial pass. No pickups/reload, through pass 30 only.
-    At the first revisit, unknown fullness gives {0,2}, not a free +1.
+    sweep=0 is the initial pass. No pickups/reload. For a short late
+    window specify its starting pass; don't cross two due visits per area.
+    At a due revisit, unknown fullness gives {0,2}, not a free +1.
     """
     profiles: dict
     seconds: float = 60.
     index: int = 0
     sweep: int = 0
+    window_start: int = 0
 
     def tick(self, effective_ms, *, full=None, special=None):
         if effective_ms < 0 or not 0 <= self.index < 100:
@@ -88,7 +90,7 @@ class Sweep:
             self.seconds = current
             return (0,)
         i = self.index
-        if self.sweep > 30:
+        if not 0 <= self.window_start <= self.sweep or self.sweep > max(30,self.window_start+29):
             raise ValueError('later pickup history unresolved')
         if i >= 98:
             if special is None:
@@ -98,7 +100,10 @@ class Sweep:
             draws = (0,)
         elif self.sweep == 0:
             draws = (2,)
-        elif self.sweep == self.profiles[i][0]:
+        elif self.profiles[i][1] == self.profiles[i][2]:
+            # The initial minimum already filled this slot (no collection).
+            draws = (0,)
+        elif self.sweep % self.profiles[i][0] == 0:
             draws = (0,2) if full is None else (0,) if full else (2,)
         else:
             draws = (0,)

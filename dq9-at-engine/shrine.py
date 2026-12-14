@@ -72,9 +72,10 @@ class Opportunity:
         return tuple(n for n in self.candidates if n not in occupied), True
 
 
-def opportunity(nodes, xyz, facing, tod, optional=True, *, time=None):
-    """Q12 pose, 0x1200 home rule. Only selection, not a claim of successful birth."""
-    home = node_at(nodes, xyz)
+def opportunity(nodes, xyz, facing, tod, optional=True, *, time=None, home=None):
+    """Use the supplied held index, or the 0x1200 rule for a point pose."""
+    if home is None:
+        home = node_at(nodes, xyz)
     scores = {}
     for n in [*nodes[home]['adj'], home]:
         delta = tuple(v * Q - p for v, p in zip(nodes[n]['xyz'], xyz, strict=True))
@@ -83,7 +84,9 @@ def opportunity(nodes, xyz, facing, tod, optional=True, *, time=None):
         if n == home and (root + 1) >> 1 <= 5 * Q:
             continue
         if not sq:
-            raise ValueError('zero direction')
+            # Still a member of the fallback list; party check follows selection.
+            scores[n] = 0
+            continue
         factor = ((1 << 56) // sq) * root
         unit = [(factor*v + (1 << 44)) >> 45 for v in delta]
         scores[n] = (sum(a*b for a, b in zip(unit, facing, strict=True)) + 2048) >> 12
@@ -92,7 +95,7 @@ def opportunity(nodes, xyz, facing, tod, optional=True, *, time=None):
         return Opportunity(tuple(scores), tuple(rank), tod, optional)
     positions = []
     for n in scores:
-        box, _ = spawn_box(nodes, xyz, n)
+        box, _ = spawn_box(nodes, xyz, n, home=home)
         if box and distance_bounds(box, xyz)[1] >= 7*Q//2:
             positions.append((n, tuple(box)))
         else:
@@ -100,9 +103,9 @@ def opportunity(nodes, xyz, facing, tod, optional=True, *, time=None):
     return Opportunity(tuple(scores), tuple(rank), tod, optional, tuple(positions), time)
 
 
-def spawn_box(nodes, xyz, n):
+def spawn_box(nodes, xyz, n, *, home=None):
     target = tuple(v*Q for v in nodes[n]['xyz'])
-    home = tuple(v*Q for v in nodes[node_at(nodes, xyz)]['xyz'])
+    home = tuple(v*Q for v in nodes[node_at(nodes, xyz) if home is None else home]['xyz'])
     point = [(v, v) for v in xyz]
     return projection(point, home, target, distance_bounds(point, target))
 
