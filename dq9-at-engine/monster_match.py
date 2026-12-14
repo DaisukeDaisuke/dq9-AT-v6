@@ -110,6 +110,15 @@ class Matcher:
         return keep
 
 
+def load_matcher(path, threshold=None):
+    with np.load(path) as bank:
+        options = {} if threshold is None else {'threshold':threshold}
+        if 'views' in bank:
+            from vision.rom_match import RomMatcher
+            return RomMatcher(bank,**options)
+        return Matcher(bank,**options)
+
+
 def frames(source, start=0., seconds=None, paced=False):
     """Camera index, stream URL, recorded video, or '-' for 512x192 bgr24 stdin."""
     camera = source.isdecimal()
@@ -153,7 +162,7 @@ def parser():
     p.add_argument('--start',type=float,default=0.)
     p.add_argument('--seconds',type=float)
     p.add_argument('--paced',action='store_true')
-    p.add_argument('--threshold',type=float,default=.76)
+    p.add_argument('--threshold',type=float,help='default: .65 ROM bank, .76 crop bank')
     return p
 
 
@@ -164,8 +173,7 @@ if __name__ == '__main__':
     if args.build:
         build(args.source,args.build,args.bank)
     else:
-        with np.load(args.bank) as bank:
-            matcher = Matcher(bank,threshold=args.threshold)
+        matcher = load_matcher(args.bank,args.threshold)
         for pts, (_,bottom) in frames(args.source,args.start,args.seconds,args.paced):
             t = time.perf_counter()
             hits = matcher.locate(bottom)

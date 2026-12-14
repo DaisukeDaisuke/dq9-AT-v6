@@ -9,7 +9,9 @@ from time import perf_counter
 import cv2
 import numpy as np
 
-from monster_match import Matcher, frames, parser
+from monster_match import load_matcher, frames, parser
+from vision.titles import Titles, load_font
+from vision.rom_match import RomMatcher
 from player.node_domains import Q
 from rom.rom_assets import Assets
 from rta_node_input import marker_box, register
@@ -19,23 +21,58 @@ from consumers import between, entry_draws, entry_floor, pickup_schedule
 from reaction import load_behaviours, reachable
 
 
+SHRINE_PAD = (64,160)
+
+
+def shrine_marker(top, reference, location, cfg):
+    """Hull of party-marker pixels, including merged dots. No leader oracle."""
+    left,upper = location
+    roi = top[18:170,16:240]
+    aligned = reference[upper:upper+152,left:left+224]
+    delta = (aligned.astype(np.int16)-roi).mean(axis=2)
+    mask = ((roi.max(axis=2)<90) & (delta>50)).astype(np.uint8)
+    stats = cv2.connectedComponentsWithStats(mask)[2]
+    points = []
+    for x,y,w,h,area in stats[1:].tolist():
+        if 3<=area<=100 and max(w,h)<=25:
+            points.extend([(x+16,y+18),(x+w+15,y+h+17)])
+    if not points:
+        return None
+    dx,dy = SHRINE_PAD
+    registration = dict(shift=[16-left+dx,18-upper+dy],markers=points)
+    x,_,z = marker_box(registration,cfg['origin'],cfg['scale'],1.5,(0,0))
+    return x,z
+
+
 class Route:
-    def __init__(self, assets):
+    def __init__(self, assets, font):
+        self.titles = Titles(font,assets.names)
+        self.title = None
         self.cfg = assets.configs
         self.maps = {}
-        for name in ('F05','F06','D04','D04M01','D04M02'):
+        for name in ('F05','F06','D04M01','D04M02'):
             img = assets.images[self.cfg[name]['image']][:,:,::-1].copy()
             img[img[:,:,1] == 0] = (75,154,202)
             if name == 'D04M02':
-                img = cv2.copyMakeBorder(img,160,160,0,0,cv2.BORDER_CONSTANT,value=(75,154,202))
+                dx,dy = SHRINE_PAD
+                img = cv2.copyMakeBorder(img,dy,dy,dx,dx,cv2.BORDER_CONSTANT,value=(75,154,202))
             self.maps[name] = img
 
     def locate(self, top, bottom):
+        self.title = None
         if max(top.max(), bottom.max()) < 24:
             return 'dark', None
+        self.title = self.titles.read(top)
+        if not self.title:
+            return None, None
+        keys = self.title['keys']
+        if keys == ['D04']:
+            return 'D04',None
         if np.std(top[18:170,10:245,1]) < 6:
             return None, None
         for name in ('F05','F06'):
+            if name not in keys:
+                continue
             r = register(top, self.maps[name])
             if r:
                 c = self.cfg[name]
@@ -44,25 +81,34 @@ class Route:
                 # Height is a separate hypothesis; report only marker XZ here.
                 x,_,z = marker_box(r,c['origin'],c['scale'],1.5,(0,0))
                 return name, (x,z)
-        for name in ('D04','D04M01','D04M02'):
+        # Both rooms have exactly the same title. Require geometry;
+        # a text hit alone must never trigger the pre-warp handoff.
+        for name in ('D04M01','D04M02'):
+            if name not in keys:
+                continue
             ref = self.maps[name]
             if name == 'D04M02':
                 result = cv2.matchTemplate(ref,top[18:170,16:240],cv2.TM_CCOEFF_NORMED)
             else:
                 result = cv2.matchTemplate(top,ref,cv2.TM_CCOEFF_NORMED)
-            if cv2.minMaxLoc(result)[1] > .53:
-                return name,None
+            _,score,_,location = cv2.minMaxLoc(result)
+            if score > .53:
+                marker = shrine_marker(top,ref,location,self.cfg[name]) if name=='D04M02' else None
+                return name,marker
         return None,None
 
 
 class Tracks:
     """Short one-to-one continuations only; lost tracks are not proof of death."""
-    def __init__(self):
+    def __init__(self, hold=.24):
         self.serial = 0
         self.active = {}
+        self.hold = hold
 
     def assign(self, now, objects):
-        self.active = {k:v for k,v in self.active.items() if 0 <= now-v[0] <= .24}
+        # Never confirm a single weak proposal by bridging a long dropout.
+        self.active = {k:v for k,v in self.active.items()
+                       if 0 <= now-v[0] <= (self.hold if v[3]>=2 else .24)}
         proposals = []
         for i,obj in enumerate(objects):
             for ident,(t,sp,pt,count) in self.active.items():
@@ -81,6 +127,24 @@ class Tracks:
             k = obj['track']
             obj['samples'] = self.active[k][3]+1 if k in self.active else 1
             self.active[k] = now,obj['species'],obj['foot'],obj['samples']
+
+
+class Configurations:
+    """Wait briefly for a joint configuration; never combine different frames."""
+    def __init__(self):
+        self.first = {}
+        self.sent = set()
+
+    def mark(self, now, active, objects, usable=True):
+        self.first = {k:self.first.get(k,now) for k in active}
+        self.sent.intersection_update(active)
+        visible = [o for o in objects if o['samples']>=2 and o['species'] is not None]
+        for o in visible:
+            k = o['track']
+            ready = usable and (len(visible)>1 or round(now-self.first[k],6)>=.2)
+            o['new_configuration'] = ready and k not in self.sent
+            if ready:
+                self.sent.add(k)
 
 
 def relative_box(hit):
@@ -209,7 +273,7 @@ class Online:
         self.history.append((now,x,z))
         # Trigger on a new track; include simultaneous continuing tracks too.
         hits = [o for o in objects if o['samples'] >= 2 and o['species'] is not None]
-        if not any(o['samples'] == 2 for o in hits):
+        if not any(o.get('new_configuration',o['samples']==2) for o in hits):
             return None
         boxes = [relative_box(o) for o in hits]
         nodes,groups = self.maps[int(name[1:])+20000]
@@ -324,13 +388,17 @@ def arrival(session, plans):
                 trials=trials,fastest=[t['name'] for t in common if t['worst_ms']==best])
 
 
+def encounter_species(maps):
+    return {('D04M02' if zone==7402 else f'F{zone-20000:02}'):
+            {s for g in groups for s,w in g['entries'] if w}
+            for zone,(_,groups) in maps.items()}
+
+
 def stream(args):
-    with np.load(args.bank) as bank:
-        matcher = Matcher(bank,threshold=args.threshold)
-    route = Route(Assets(args.rom))
+    matcher = load_matcher(args.bank,args.threshold)
+    route = Route(Assets(args.rom),load_font(args.rom))
     maps = resources(args.rom,[20005,20006,7402])
-    allowed = {f'F{zone-20000:02}':{s for g in groups for s,w in g['entries'] if w}
-               for zone,(_,groups) in maps.items()}
+    allowed = encounter_species(maps)
     session = None
     plans = []
     if args.scenario:
@@ -339,7 +407,8 @@ def stream(args):
         session = Online(maps,config,load_behaviours(args.rom),events)
         if 'warp_search' in config:
             plans = list(warp_traces(args.rom,config['warp_search']))
-    tracks = Tracks()
+    configurations = Configurations() if isinstance(matcher,RomMatcher) else None
+    tracks = Tracks(.50 if configurations else .24)
     previous = None
     last = -math.inf
     announced = False
@@ -359,6 +428,10 @@ def stream(args):
         objects = matcher.locate(bottom,allowed[name]) if name in allowed else []
         match_ms = 1000*(perf_counter()-t)
         tracks.assign(pts,objects)
+        if configurations:
+            # An outdoor frame without a marker cannot update Online. Retry
+            # on the next visible frame rather than losing the trigger.
+            configurations.mark(pts,tracks.active,objects,marker is not None or name=='D04M02')
         support = session.observe(name,pts,marker,objects) if session else None
         handoff = None
         if session and name == 'D04M01' and not announced:
@@ -368,7 +441,11 @@ def stream(args):
             target = support or handoff
             target['output_elapsed_s'] = round(perf_counter()-start_clock,4) if start_clock else None
             target['video_elapsed_s'] = round(pts-session.started,4) if session.started is not None else None
-        yield dict(pts=pts,map=name,player_xz=marker,objects=objects,at=support,shrine=handoff,
+        # Post-warp evidence is a sighting, NOT an entry AT, new birth or
+        # proof of the earlier control decision. Keep it off the approach DAG.
+        sightings = [o['track'] for o in objects if o.get('new_configuration')] if name=='D04M02' else []
+        yield dict(pts=pts,map=name,map_text=route.title,player_xz=marker,objects=objects,
+                   shrine_sightings=sightings,at=support,shrine=handoff,
                    certified=False,match_ms=round(match_ms,3),work_ms=round(1000*(perf_counter()-start),3))
 
 
