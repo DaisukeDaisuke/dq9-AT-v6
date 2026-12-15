@@ -22,12 +22,16 @@ DRAW = r'''
 # These are call *targets*, not assertions about which overlay is active.
 CALL = r'''
  if (observeEncounters && proc == 0 && encounterLog &&
-     (target == 0x0200fb58 || target == 0x0207cb6c || target == 0x0219ee70 ||
+     ((target == 0x02049170 && lr == 0x021668f0) || (target == 0x0215bbac && lr == 0x021668ac) ||
+      target == 0x0200fb58 || target == 0x0207cb6c || target == 0x0219ee70 ||
       target == 0x0203d560 || target == 0x02074568 || target == 0x0208fa7c)) {
   u32 p = NDS_ARM9.R[0];
   encounterLog << "{\"frame\":" << currFrameCounter << ",\"target\":" << target
                << ",\"lr\":" << lr << ",\"zone\":" << read16(0x020f37d0)
                << ",\"at\":" << read32(0x020eee90);
+  if (target == 0x0200fb58 && lr == 0x021669ac)
+   encounterLog << ",\"landing\":[" << (int32_t)read32(0x020f37e0) << ','
+                << (int32_t)read32(0x020f37e4) << ',' << (int32_t)read32(0x020f37e8) << ']';
   if (target == 0x0219ee70 && ram(p,12))
    encounterLog << ",\"stage\":" << (read16(p+8)&255);
   if (target == 0x02074568) encounterLog << ",\"dt\":" << read32(0x020f3790);

@@ -1,15 +1,19 @@
-"""ROM-only AT draws of successful ordinary JPN zone initialization.
+"""Static AT costs of JPN zone initialization. No movie or emulator inputs.
 
-These are components, not time-based estimates of all draws between maps.
-Unknown flag/quest tests give an outer domain, never a chosen placement.
+MapLoads compiles a ROM. Atlas evaluates its portable JSON equivalent.
+Unknown conditions produce outer domains, not chosen NPC placements.
 """
 import argparse
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
+import hashlib
 import json
 from pathlib import Path
 
 from rom.rom_assets import narc, nitro, script
+
+
+CATALOG = Path(__file__).with_name('data')/'map-entry-at.json'
 
 
 def containers(files, key):
@@ -35,88 +39,113 @@ def containers(files, key):
 
 
 def progress(t):
-    if len(t) != 3 or any(type(x) is not int or not 0 <= x <= 255 for x in t):
-        raise ValueError('expected chapter, step, substep')
     return 1000*t[0] + 10*t[1] + t[2]
 
 
-def placements(rows, zone, story, night, flags, inactive_quests):
-    """Project the placement list to membership, not position or priority.
+def placement_rules(rows, zone):
+    """Keep only predicates that change presence. No graphics or coordinates.
 
-    A conditional placement in another zone unlinks the old ID. A base
-    declaration for another zone merely skips it. See 0206c010/c0f8/c2c0.
+    A matching conditional placement in another zone unlinks the old ID.
+    A base declaration for another zone skips it. See 0206c010/c0f8/c2c0.
     """
-    now = progress(story)
-    if type(night) is not bool or type(inactive_quests) is not bool:
-        raise ValueError('expected explicit day/night and quest assumptions')
-    if any(not isinstance(k,str) or not k.isdecimal() or type(v) is not bool
-           for k,v in flags.items()):
-        raise ValueError('expected decimal flag keys and boolean values')
-    required, possible = set(), set()
-    for op, a in rows:
-        uncertain = False
+    rules = defaultdict(list)
+    params = [None]*128
+    for op, raw in rows:
+        # Script::ExecuteSingleInstruction overwrites only the supplied
+        # parameters. A few short opcode 5 rows still read slots 7 and 8.
+        params[:len(raw)] = raw
+        condition = {}
         if op == 3:
-            if a[0] != zone:
+            if raw[0] != zone:
                 continue
             i = 0
         elif op == 4:
-            if tuple(a[:3]) != tuple(story):
-                continue
+            condition['story'] = raw[:3]
             i = 4
         elif op in (5, 21, 14):
             if op in (5, 21):
                 k = 0 if op == 5 else 2
-                if not progress(a[k:k+3]) <= now <= progress(a[k+3:k+6]):
-                    continue
+                t = list(map(int,raw[k:k+6]))  # Script::Parameter::ToInt
+                condition['span'] = [progress(t[:3]),progress(t[3:])]
             i = {5:7, 14:3, 21:9}[op]
             if op != 5:
-                # 0206cbcc / 0206cf58: no started/completed/unlocked quests.
-                # Otherwise widen instead of assuming a quest outcome.
-                if inactive_quests and a[1] != -1:
-                    continue
-                uncertain = not inactive_quests
+                condition['quest'] = raw[:2]
         elif op == 17:
-            # Packed flag, expected truth value pairs, then time/zone/id/pose.
-            n = (len(a)-7)//2
-            if n < 1:
-                raise ValueError('short NPC flag command')
+            if len(raw) < 9:
+                continue  # 0206d4e0:39 returns before any mutation
+            n = (len(raw)-7)//2
             i = 2*n+1
-            tests = [(str(a[j]), bool(a[j+1])) for j in range(0,2*n,2)]
-            if any(k in flags and flags[k] != v for k,v in tests):
+            tests = {str(raw[j]):bool(raw[j+1]) for j in range(0,2*n,2)}
+            if any(int(f)>>16 not in (1,2) for f in tests):
                 continue
-            uncertain = any(k not in flags for k,_ in tests)
+            condition['flags'] = tests
         elif op in (6,7,8,9,10,11,12,13,15,16,18,19,20,22):
             continue  # modifiers, not registration
         else:
             raise ValueError(f'unknown placement opcode {op}')
-        if i and a[i-1] in (0,1) and a[i-1] != night:
+        if i and int(params[i-1]) in (0,1):
+            condition['night'] = bool(int(params[i-1]))
+        npc = int(params[i+1])
+        present = int(params[i]) == zone and len(raw) > i+2
+        if not condition:
+            rules.pop(npc,None)
+        if not present and npc not in rules:
             continue
-        npc = a[i+1]
-        if a[i] == zone and len(a) > i+2:
-            possible.add(npc)
-            if not uncertain:
-                required.add(npc)
-        else:
-            required.discard(npc)
-            if not uncertain:
-                possible.discard(npc)
+        if present and rules.get(npc) == [{'present':True}]:
+            continue
+        rules[npc].append(dict(present=present,**condition))
+    return rules
+
+
+def membership(rules, story, night, flags, inactive_quests):
+    """Project the placement list to (necessary, possible) membership."""
+    if story is not None and (len(story)!=3 or any(type(x) is not int or not 0<=x<=255 for x in story)):
+        raise ValueError('expected chapter, step, substep')
+    if (night is not None and type(night) is not bool) or type(inactive_quests) is not bool:
+        raise ValueError('expected boolean day/night and quest assumptions')
+    if any(not isinstance(k,str) or not k.isdecimal() or type(v) is not bool for k,v in flags.items()):
+        raise ValueError('expected decimal flag keys and boolean values')
+    required, possible = set(), set()
+    for npc, changes in rules.items():
+        for c in changes:
+            if night is not None and c.get('night',night) != night:
+                continue
+            uncertain = night is None and 'night' in c
+            if story is None:
+                uncertain |= 'story' in c or 'span' in c
+            elif 'story' in c and tuple(c['story']) != tuple(story):
+                continue
+            elif 'span' in c and not c['span'][0] <= progress(story) <= c['span'][1]:
+                continue
+            if 'quest' in c:
+                if inactive_quests and c['quest'][1] != -1:
+                    continue
+                uncertain |= not inactive_quests
+            tests = c.get('flags',{})
+            if any(k in flags and flags[k] != v for k,v in tests.items()):
+                continue
+            uncertain |= not tests.keys() <= flags.keys()
+            if c['present']:
+                possible.add(npc)
+                if not uncertain:
+                    required.add(npc)
+            else:
+                required.discard(npc)
+                if not uncertain:
+                    possible.discard(npc)
     return required, possible
 
 
-def npc_draws(data, required, possible):
-    """One timer per declaration, plus sprite phase except for 3D types 2/5."""
-    costs = Counter()
-    for op, a in data:
-        if op != 3 or a[1] not in (0,1,2,3,5):
-            raise ValueError('unsupported NPC definition')
-        if a[0] in possible:
-            costs[a[0], a[1] not in (2,5)] += 1
+def npc_draws(sprites, required, possible, guest_slots=()):
+    """One timer per definition plus sprite phase except for 3D types 2/5."""
     totals = {(0,0)}
     for npc in possible:
-        sprites = costs[npc,True]
-        count = sprites + costs[npc,False]
-        added = {(n+count,s+sprites) for n,s in totals}
-        totals = added if npc in required else totals | added
+        if npc in guest_slots:
+            # Inn guest not present, ordinary, or custom model (type 4).
+            totals |= {(n+1,s+d) for n,s in totals for d in (0,1)}
+        else:
+            added = {(n+1,s+sprites[npc]) for n,s in totals}
+            totals = added if npc in required else totals | added
     return tuple(sorted(totals))
 
 
@@ -133,55 +162,41 @@ class Load:
                        for m in range(self.markers[0], self.markers[1]+1)})
 
 
-class MapLoads:
-    def __init__(self, rom):
-        b = Path(rom).read_bytes()
-        fs = nitro(b)
-        def get(path):
-            return b[slice(*fs['data/'+path])]
-        self.zones = {v[4]:v[0] for op,v in script(get('map/maplist9.bin')) if op==103 and v[0]}
-        self.treasure = dict(narc(get('scenario/treasure.nsarc')))
-        self.items = dict(narc(get('scenario/flditem.pac')))
-        self.npcs = {Path(k).stem:b[slice(*addr)] for k,addr in fs.items()
-                     if k.startswith('data/scenario/') and k.endswith('.npc')}
+class Atlas:
+    """Evaluate a compiled JPN map entry by short name or decimal ID."""
+    def __init__(self, catalog=CATALOG):
+        data = json.loads(Path(catalog).read_text(encoding='utf-8'))
+        if data['schema'] != 1:
+            raise ValueError('unsupported map catalog')
+        self.maps = data['maps']
+        self.zones = {m['key']:int(z) for z,m in self.maps.items()}
+        self.zoom = data['zoom']
 
-    def markers(self, key, uncollected, spring):
-        """Unknown occupancy: count active bits, not timer visits (0208f168)."""
-        filename = key+'flditem.bin'
-        if filename not in self.items:
-            return (0,0)
-        bias = {v[0]:v[1:] for op,v in script(self.items['fldbias.bin']) if op == 103}
-        ends = []
-        for group in range(8) if spring is None else [spring]:
-            if type(group) is not int or group not in range(8):
-                raise ValueError('invalid spring group')
-            lo = hi = 0
-            for op,v in script(self.items[filename]):
-                if op != 102:
-                    continue
-                if v[0] >= 98 or v[2] != 1:
-                    raise ValueError('special pickup area not supported')
-                _,minimum,capacity = v[5:8] if v[4]==8 else bias[v[4]][3*group:3*group+3]
-                lo += minimum if uncollected else 0
-                hi += capacity
-            ends.append((lo,hi))
-        return min(v[0] for v in ends),max(v[1] for v in ends)
-
-    def load(self, key, story, night, *, flags=None, inactive_quests=False,
+    def load(self, key, story=None, night=None, *, flags=None, inactive_quests=False,
              uncollected=False, spring=None, mode='normal'):
-        zone = self.zones[key]
-        prefix = 'F' if key.startswith('F') else key[:3]
-        if prefix not in self.npcs or 0xc3b5 <= zone <= 0xc55b or key == 'R01M07':
-            raise ValueError(f'unsupported ordinary zone: {key}')
+        zone = self.zones.get(key,key)
+        row = self.maps[str(zone)]
+        if 'unresolved' in row:
+            raise ValueError(f"{key}: {row['unresolved']}")
         if type(uncollected) is not bool or mode not in ('normal','no_markers','npc_only'):
             raise ValueError('invalid load conditions')
-        files = dict(narc(self.npcs[prefix]))
-        ids = placements(script(files[prefix+'place.bin']), zone, story, night,
-                         {} if flags is None else flags, inactive_quests)
-        pairs = npc_draws(script(files[prefix+'npc.bin']), *ids)
-        markers = self.markers(key,uncollected,spring) if mode == 'normal' else (0,0)
-        boxes = 0 if mode == 'npc_only' else containers(self.treasure,key)
-        return Load(key,boxes,pairs,markers)
+        if spring is not None and (type(spring) is not int or spring not in range(8)):
+            raise ValueError('invalid spring group')
+        npcs = row.get('npc',{})
+        ids = membership({i:v['rules'] for i,v in npcs.items()},story,night,
+                         {} if flags is None else flags,inactive_quests)
+        pairs = npc_draws({i:v['sprite'] for i,v in npcs.items()},*ids,
+                          {i for i,v in npcs.items() if v.get('guest')})
+        markers = (0,0)
+        if mode == 'normal' and 'markers' in row:
+            bounds = row['markers'] if spring is None else [row['markers'][spring]]
+            markers = (min(v[0] for v in bounds) if uncollected else 0,max(v[1] for v in bounds))
+        boxes = 0 if mode == 'npc_only' else row['containers']
+        return Load(row['key'],boxes,pairs,markers)
+
+    def zoom_load(self, destination, **conditions):
+        """Landing initialization only. The source field can still update."""
+        return self.load(self.zoom[str(destination)]['zone'],**conditions)
 
     def route(self, steps):
         if not steps:
@@ -195,9 +210,73 @@ class MapLoads:
         return dict(loads=loads, load_draws=sorted(totals))
 
 
+class MapLoads(Atlas):
+    def __init__(self, rom):
+        b = Path(rom).read_bytes()
+        self.sha1 = hashlib.sha1(b).hexdigest()
+        fs = nitro(b)
+        def get(path):
+            return b[slice(*fs['data/'+path])]
+        zones = [v for op,v in script(get('map/maplist9.bin')) if op==103 and v[0]]
+        self.zones = {v[4]:v[0] for v in zones}
+        self.maps = {}
+        treasure = dict(narc(get('scenario/treasure.nsarc')))
+        items = dict(narc(get('scenario/flditem.pac')))
+        bias = {v[0]:v[1:] for op,v in script(items['fldbias.bin']) if op==103}
+        archives = {}
+        for path,addr in fs.items():
+            if path.startswith('data/scenario/') and path.endswith('.npc'):
+                prefix = Path(path).stem
+                files = dict(narc(b[slice(*addr)]))
+                definitions = {}
+                for op,a in script(files[prefix+'npc.bin']):
+                    if op != 3 or a[1] not in (0,1,2,5) or a[0] in definitions:
+                        raise ValueError('unsupported NPC definition')
+                    definitions[a[0]] = a[1] not in (2,5)
+                archives[prefix] = definitions,list(script(files[prefix+'place.bin']))
+        for v in sorted(zones,key=lambda v:v[0]):
+            zone,key = v[0],v[4]
+            row = self.maps[str(zone)] = dict(key=key,name=v[2],kind=v[3])
+            if v[3] in (4,6):
+                row['unresolved'] = 'battle_scene' if v[3]==4 else 'generated_grotto'
+                continue
+            row['containers'] = containers(treasure,key)
+            prefix = 'F' if key.startswith('F') else key[:3]
+            if prefix in archives:
+                definitions,rows = archives[prefix]
+                npc = {}
+                for i,rules in sorted(placement_rules(rows,zone).items()):
+                    guest = 50101<=zone<=50523 and 1<=i<=63
+                    if guest or i in definitions:
+                        npc[str(i)] = dict(sprite=definitions.get(i,False),rules=rules)
+                        if guest:
+                            npc[str(i)]['guest'] = True
+                if npc:
+                    row['npc'] = npc
+            if key == 'R01M07':
+                # 0208f168 scans eight bits each for special areas 98/99.
+                row['markers'] = [[0,16]]*8
+            elif key+'flditem.bin' in items:
+                areas = [a for op,a in script(items[key+'flditem.bin']) if op==102]
+                if any(v[0]>=98 or v[2]!=1 for v in areas):
+                    raise ValueError('unhandled field item area')
+                bounds = []
+                for g in range(8):
+                    profiles = [v[5:8] if v[4]==8 else bias[v[4]][3*g:3*g+3] for v in areas]
+                    bounds.append([sum(p[i] for p in profiles) for i in (1,2)])
+                if any(hi for lo,hi in bounds):
+                    row['markers'] = bounds
+        if len(self.zones)!=len(zones) or len(self.maps)!=len(zones):
+            raise ValueError('duplicate map identifier')
+        self.zoom = {str(v[0]):dict(name=v[2],zone=v[4],key=self.maps[str(v[4])]['key'],
+                                     xyz_q12=[int(x*4096) for x in v[6:9]])
+                     for op,v in script(get('map/looladata.bin')) if op==103}
+
+
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('rom',type=Path)
+    p.add_argument('rom',help='JPN ROM or - for the bundled JSON')
     p.add_argument('steps',type=Path,help='JSON list of ordinary loads or NPC rebuilds')
     args = p.parse_args()
-    print(json.dumps(MapLoads(args.rom).route(json.loads(args.steps.read_text())),indent=2))
+    db = Atlas() if args.rom == '-' else MapLoads(args.rom)
+    print(json.dumps(db.route(json.loads(args.steps.read_text())),indent=2))
