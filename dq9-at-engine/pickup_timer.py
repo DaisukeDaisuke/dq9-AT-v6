@@ -8,6 +8,8 @@ import json
 
 
 MAX_STEP_MS = 50  # normal speed or slower
+# Extremal integer-ms totals between float32 resets (DP in test_pickup_timer).
+MIN_CYCLE_MS, MAX_CYCLE_MS = 59979, 60075
 
 
 def attach_timer(config, path):
@@ -87,15 +89,16 @@ def quiet_window(profiles, timer):
     # Only the preceding and following multiples of each ROM period can
     # delimit the quiet component. No iteration over the entire playthrough.
     error = (lo if cap is None else min(lo,cap))//500
-    latest = (lo+error)//60000
+    latest = min((lo+error)//60000, lo//MIN_CYCLE_MS)
     left,right = 0,None
     for period,index in last.items():
         prev = latest//period*period
         late = prev*(60000+MAX_STEP_MS)
         early = (prev+period)*60000
         # Solve T <= late + T/500 and T >= early - T/500 in integers.
-        end = late*500//499
-        begin = (early*500+500)//501
+        # Intersect the total rounding budget with independent per-cycle bounds.
+        end = min(late*500//499, prev*MAX_CYCLE_MS)
+        begin = max((early*500+500)//501, (prev+period)*MIN_CYCLE_MS)
         if cap is not None:
             end = min(end,late+cap//500)
             begin = max(begin,early-cap//500)

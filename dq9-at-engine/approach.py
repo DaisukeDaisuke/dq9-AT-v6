@@ -48,6 +48,10 @@ class Approach:
         if 'timer' in spec and 'phases' in spec:
             raise ValueError('do not mix pickup timer bounds and sweep phases')
         self.window = quiet_window(profiles,spec['timer']) if 'timer' in spec else None
+        self.remaining_calls = None
+        if self.window and 'max_calls' in spec['timer']:
+            minimum = (self.window.start_ms[0]+MAX_STEP_MS-1)//MAX_STEP_MS
+            self.remaining_calls = spec['timer']['max_calls']-minimum
         self.cues = deque(maxlen=120)
         self.overflow = False
         self.lanes = []
@@ -72,6 +76,11 @@ class Approach:
             if (type(ms) is not int or not 0<=ms<=MAX_STEP_MS or
                     sweep.elapsed_upper_ms+MAX_STEP_MS>self.window.safe_for_ms):
                 raise Unresolved('pickup_clock_unresolved')
+            # Exactly MAX_STEP_MS is charged for every modeled call, even
+            # for a zero-delta gap. F06 inherits the largest surviving charge.
+            if (self.remaining_calls is not None and
+                    sweep.elapsed_upper_ms >= self.remaining_calls*MAX_STEP_MS):
+                raise Unresolved('pickup_call_bound_unresolved')
             sweep.elapsed_upper_ms += MAX_STEP_MS
             return (0,)
         spec = self.cfg['sweep']

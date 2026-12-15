@@ -85,11 +85,12 @@ def audit(root, rom, *, inactive_quests=False):
 
 def hall(root):
     metal = {}
-    first = None
+    clock = []
     for c in events(root, 'calls'):
         if (c['target'],c['lr']) == GENERATION and c['zone'] == 7402:
-            first = c['frame']
-            break
+            clock.append((c['frame'],c['dt']))
+            if len(clock)==91:
+                break
     for r in events(root, 'samples'):
         a = r['actors']
         if a['zone'] != 7402:
@@ -97,7 +98,8 @@ def hall(root):
         for m in a['monsters']:
             if m['species'] == 3 and m['spawnTable'] == 30:
                 metal.setdefault(m['instance'], a['frame'])
-    return dict(first_generation_call=first, metal_instances=metal)
+    return dict(first_generation_call=clock[0][0] if clock else None,
+                first_91_true_ms=Counter(dt for _,dt in clock), metal_instances=metal)
 
 
 if __name__ == '__main__':

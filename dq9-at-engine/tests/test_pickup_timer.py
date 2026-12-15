@@ -30,6 +30,29 @@ class PickupTimerTests(unittest.TestCase):
         # Both endpoints are quiet but their interior is not.
         self.assertIsNone(quiet_window(PROFILES,timer(3500000,3700000)))
 
+    def test_one_cycle_extrema_without_call_cap(self):
+        from consumers import f32
+        from pickup_timer import MIN_CYCLE_MS, MAX_CYCLE_MS, MAX_STEP_MS
+        # Zero-ms steps are inert. Rounding is monotone, so only the two
+        # extremal sums at each time are needed before the first reset.
+        dt = [f32(i/1000) for i in range(MAX_STEP_MS+1)]
+        lo,hi = [0.],[0.]
+        for t in range(1,MAX_CYCLE_MS+1):
+            steps = range(1,min(t,MAX_STEP_MS)+1)
+            lo.append(f32(min(lo[t-d]+dt[d] for d in steps)))
+            hi.append(f32(max(hi[t-d]+dt[d] for d in steps)))
+        self.assertEqual(next(t for t,v in enumerate(hi) if v>=60), MIN_CYCLE_MS)
+        self.assertEqual(max(t for t,v in enumerate(lo) if v<60)+MAX_STEP_MS, MAX_CYCLE_MS)
+
+    def test_uncapped_quiet_window(self):
+        def at(t):
+            return quiet_window(PROFILES,dict(history=HISTORY,effective_ms=[t,t],untracked_ms=0))
+        self.assertEqual(at(3610000).quiet_ms,(3609451,5398109))
+        for t in (3609450,5398110):
+            self.assertIsNone(at(t))
+        for t in (3609451,5398109):
+            self.assertIsNotNone(at(t))
+
     def test_periods_from_profiles_and_special_cycle(self):
         profiles = {7:(45,1,3)}
         self.assertIsNotNone(quiet_window(profiles,timer(1800000)))

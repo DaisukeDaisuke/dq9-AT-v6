@@ -125,6 +125,24 @@ class LiveTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             session(timer=timer(4000000),phases=[dict(sweep=30)])
 
+        # Minimum 80000 earlier calls, plus F05, zero-ms gap and F06.
+        for cap in (80000,80001,80002,80003):
+            s = session(timer=timer(4000000,max_calls=cap))
+            s.config['clocked']['gap_scan_ms'] = [0]
+            s.clocked.cue(0,0)
+            r = s.observe('F05',0,None,[dict(samples=2,species=56,foot=[60,145],track=7)])
+            if cap != 80000:
+                self.assertEqual(r['status'],'conditional')
+                s.observe('dark',1,None,[])
+                s.clocked.cue(300,0)
+                r = s.observe('F06',300,None,[])
+            if cap < 80003:
+                self.assertEqual(r['status'],'pickup_call_bound_unresolved')
+                self.assertEqual(arrival(s,[])['status'],'unresolved_observations')
+            else:
+                self.assertIsNone(r)
+                self.assertFalse(s.blocked)
+
         for margin in (150,149,99):
             s = session(timer=timer(5399399-margin))
             obj = dict(samples=2,species=56,foot=[60,145],track=7)
