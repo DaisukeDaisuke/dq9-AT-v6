@@ -245,10 +245,17 @@ class Atlas:
         data = json.loads(Path(catalog).read_text(encoding='utf-8'))
         if data['schema'] != 1:
             raise ValueError('unsupported map catalog')
+        self.sha1 = data['rom_sha1']
         self.maps = data['maps']
         self.zones = {m['key']:int(z) for z,m in self.maps.items()}
         self.zoom = data['zoom']
         self.walk_edges = data.get('walk_edges',{})
+        self.walk_costs = data.get('walk_costs',{})
+        self.first_shrine = data.get('first_shrine')
+
+    def check_rom(self, data):
+        if hashlib.sha1(data).hexdigest() != self.sha1:
+            raise ValueError('map atlas does not match ROM')
 
     def load(self, key, story=None, night=None, *, flags=None, inactive_quests=False,
              uncollected=False, spring=None, mode='normal'):

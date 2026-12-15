@@ -9,7 +9,7 @@ from functools import lru_cache
 import json
 from pathlib import Path
 
-from map_load import containers
+from map_load import Atlas, containers
 from pickup_timer import attach_timer
 from rta_birth_relation import birth_guards, read_groups
 from shrine import Tape
@@ -57,7 +57,14 @@ def common_gain(steps,lo,hi):
     return min(end-last for _,last,end in blocks),blocks
 
 
-def analyze(rom,data,loads=False):
+def episode_load(episode, atlas):
+    """Lower bound for one documented normal load, not every empty field."""
+    if 'load' not in episode and not episode.get('load_on_entry',False):
+        return 0
+    return min(atlas.load(episode['zone']).draws)
+
+
+def analyze(rom,data,loads=False,*,atlas=None):
     from rom.rom_assets import nitro, narc, script
     lo,hi = data['initial']
     if not 0<=lo<=hi<=3000 or not data['origin']:
@@ -66,7 +73,11 @@ def analyze(rom,data,loads=False):
     fs = nitro(b)
     enc = b[slice(*fs['data/prm/encfld.bin'])]
     names = {v[0]:v[4] for op,v in script(b[slice(*fs['data/map/maplist9.bin'])]) if op==103}
-    treasure = dict(narc(b[slice(*fs['data/scenario/treasure.nsarc'])]))
+    if atlas is not None:
+        if loads:
+            raise ValueError('atlas already includes containers')
+        atlas.check_rom(b)
+    treasure = dict(narc(b[slice(*fs['data/scenario/treasure.nsarc'])])) if loads else {}
     # Padding only to read beyond an initial AT of 3000, not a later upper bound.
     tape = Tape(data['seed'],hi+1024)
 
@@ -94,7 +105,10 @@ def analyze(rom,data,loads=False):
         if not episode['reason']:
             raise ValueError('missing field reset evidence')
         load = 'load' in episode or episode.get('load_on_entry',False)
-        offset = containers(treasure,key) if loads and load else 0
+        if atlas is not None:
+            offset = episode_load(episode,atlas)
+        else:
+            offset = containers(treasure,key) if loads and load else 0
         before = floor
         counts = Counter()
         seen = episode.get('seen',[[episode.get('load')]])
@@ -116,7 +130,8 @@ def analyze(rom,data,loads=False):
         simple += offset+2*len(masks)
     gain,blocks = common_gain(steps,lo,hi)
     return dict(origin=data['origin'],seed=data['seed'],initial=[lo,hi],until=data['end'],
-                successful_loads=loads,rows=rows,draw_count_only=simple,lower=floor,
+                successful_loads=loads or atlas is not None,rows=rows,draw_count_only=simple,lower=floor,
+                **({'load_source':'atlas','rom_sha1':atlas.sha1} if atlas is not None else {}),
                 minimum_gain=gain,intervals=blocks,certified=False)
 
 
@@ -124,7 +139,10 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('rom',type=Path)
     p.add_argument('ledger',type=Path)
-    p.add_argument('--loads',action='store_true',help='assume successful ordinary container loads')
+    loading = p.add_mutually_exclusive_group()
+    loading.add_argument('--loads',action='store_true',help='assume successful ordinary container loads')
+    loading.add_argument('--atlas-loads',action='store_true',
+                         help='assume successful ordinary loads for explicitly tagged ledger entries')
     p.add_argument('--scenario-out',type=Path,help='write conditional clocked approach scenario')
     p.add_argument('--legacy',action='store_true',help='write the chapter 55 observation-cut baseline instead')
     p.add_argument('--pickup-timer',type=Path,help='embed external pickup time bounds in the clocked scenario')
@@ -136,7 +154,7 @@ def main():
         if args.entry_width is not None and args.entry_width<1:
             p.error('--entry-width must be positive')
     data = json.loads(args.ledger.read_text(encoding='utf-8'))
-    report = analyze(args.rom,data,args.loads)
+    report = analyze(args.rom,data,args.loads,atlas=Atlas() if args.atlas_loads else None)
     if args.scenario_out:
         template = 'live-hypothesis.json' if args.legacy else 'clocked.json'
         cfg = json.loads(Path(__file__).with_name('examples').joinpath(template).read_text())
@@ -148,6 +166,8 @@ def main():
             raise ValueError('conditional approach window exhausted')
         cfg['entry_window'] = [report['lower'],upper]
         cfg['evidence'] = dict(origin=report['origin'],lower=report['lower'],episodes=[])
+        if args.atlas_loads:
+            cfg['evidence'].update(load_source='atlas',rom_sha1=report['rom_sha1'])
         cfg['scope'] = f'conditional F05 entry <={upper}; NOT implied by first F01 upper bound'
         args.scenario_out.write_text(json.dumps(cfg,indent=2)+'\n',encoding='utf-8')
     print(json.dumps(report,ensure_ascii=False))

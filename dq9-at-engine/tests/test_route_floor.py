@@ -1,9 +1,23 @@
 import unittest
 
-from route_floor import common_gain, unordered
+from map_load import Atlas
+from route_floor import common_gain, episode_load, unordered
 
 
 class FloorTests(unittest.TestCase):
+    def test_only_documented_normal_loads(self):
+        atlas = Atlas()
+        self.assertEqual(episode_load(dict(zone=7301,load=10),atlas),14)
+        self.assertEqual(episode_load(dict(zone=7301,load_on_entry=True),atlas),14)
+        self.assertEqual(episode_load(dict(zone=7301,seen=[[42,15]]),atlas),0)
+        self.assertEqual(episode_load(dict(zone=100,load=20),atlas),20)
+        self.assertEqual(episode_load(dict(zone=20006,load=21),atlas),0)
+        with self.assertRaises(ValueError):
+            atlas.check_rom(b'wrong ROM')
+        unresolved = next(zone for zone,row in atlas.maps.items() if 'unresolved' in row)
+        with self.assertRaises(ValueError):
+            episode_load(dict(zone=unresolved,load=25),atlas)
+
     def test_permutation_and_nonoverlap(self):
         a = (1<<3)|(1<<6)
         b = 1<<2
