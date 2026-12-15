@@ -5,10 +5,13 @@ width and the (possibly interior) species read. Never union the masks of
 unrelated incoming edges when looking up an old read. Model.join is the
 explicit-offset reference implementation.
 """
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
 
-from field import Field, Model, Monster, Unresolved
+from field import Field, Model, Monster, Unresolved, in_retention_box, length, sub
+from player.node_domains import Q
+from foot_domain import intersect
+from inverse_field import Query, covers
 from run import union
 
 
@@ -126,11 +129,12 @@ def cut_widths(rows):
     return dict(result)
 
 
-def read_offsets(node, births, *, include_entry=False):
+def read_offsets(node, births, *, include_entry=False, memo=None):
     """Joint d=A-B on the SAME path; optionally prepend the entry age Y."""
     entry = object()
     root = node,(entry,)+births if include_entry else births
-    memo = {}
+    if memo is None:
+        memo = {}
     def dependencies(key):
         n,wanted = key
         if wanted:
@@ -176,6 +180,41 @@ class _NeedRead(Exception):
 
 
 class Slide(Model):
+    def __init__(self,*args,**kw):
+        super().__init__(*args,**kw)
+        self.stats = Counter()
+        self.read_cache = {}
+        self.entry_cache = {}
+
+    def entries(self, rows):
+        # The preimage is reusable only for a whole supported subgraph.
+        # A narrower request must go through the individual incoming edges.
+        cache = self.entry_cache
+        if len(cache)>16384:
+            cache.clear()
+        result = 0
+        for root in rows.values():
+            pending = [(root,root.bits)]
+            visited = defaultdict(int)
+            bits = 0
+            while pending:
+                n,b = pending.pop()
+                if n in cache and b==n.bits:
+                    bits |= cache[n]
+                    continue
+                b &= ~visited[n]
+                if not b:
+                    continue
+                visited[n] |= b
+                if not n.edges:
+                    bits |= b
+                else:
+                    for e in n.edges:
+                        pending.append((e.parent,(b & e.mask)>>e.width))
+            cache[root] = bits
+            result |= bits
+        return result
+
     def behaviours(self, a, y, bits):
         if not a.seen:
             raise _NeedRead(a)
@@ -183,11 +222,23 @@ class Slide(Model):
             raise Unresolved('missing_behaviour')
         return ((self.rules[a.seen],bits),)
 
-    def transitions(self, f, node, tick, memo):
-        # No speculative species split on birth. Only a movement decision
-        # that actually consults a rule can force the old read here.
+    def transitions(self, f, node, tick, memo, proof=None):
+        # The first part of a demanded edge has already been checked at B.
+        # Re-check support on that SAME edge after a deferred behaviour read.
         try:
-            children = list(self.advance(f,node.bits,tick))
+            if proof is None:  # no new birth demanded (e.g. the exit tail)
+                children = list(self.advance(f,node.bits,tick))
+            else:
+                r,clock,mask,sight,after = proof
+                mask &= node.bits << r.width
+                if not mask:
+                    return
+                if r.site:
+                    site = r.site
+                    g = self.register(f,tick,site.held,site.group,site.pos,r.width,sight)
+                else:
+                    g = Field(clock,f.ms,r.width,f.actors,f.retired,f.scales)
+                children = [(w,m & after) for w,m in self.after_generation(g,mask,tick) if m & after]
         except _NeedRead as request:
             a, = request.args
             # A representative is local to this tick, NOT a sighting. Keep
@@ -203,7 +254,7 @@ class Slide(Model):
                 if not valid.bits:
                     continue
                 actors = tuple(replace(x,seen=sp) if x.born==a.born else x for x in f.actors)
-                for child,edge in self.transitions(replace(f,actors=actors),valid,tick,memo):
+                for child,edge in self.transitions(replace(f,actors=actors),valid,tick,memo,proof):
                     actors = tuple(replace(x,seen=0) if x.born==a.born else x for x in child.actors)
                     yield replace(child,actors=actors),edge
             return
@@ -216,38 +267,125 @@ class Slide(Model):
             state = replace(child,y=0,actors=actors) if child.y else child
             yield state,Edge(node,mask,child.y,born)
 
+    def anchors(self, parents, query, xyz, memo):
+        # A track not supplied by a reverse birth arc must already have
+        # existed. Bind its ORIGINAL read before considering any movement.
+        incoming = defaultdict(list)
+        for need,mask in query.left.items():
+            old = query.old(need)
+            for f,n in parents.items():
+                if len(old)>len(f.actors) or not mask & n.bits:
+                    continue
+                if need and any(need & (1<<j) and (s.track in f.retired or
+                                any(s.track in a.tracks for a in f.actors))
+                                for j,s in enumerate(query.sights)):
+                    continue
+                for bound,_ in self.match(f,n.bits,xyz,old,query.reach,geometry_only=True):
+                    if not self.stationary_ok(bound,query,old):
+                        continue
+                    valid = n
+                    for a,b in zip(f.actors,bound.actors):
+                        if b.seen and not a.seen:
+                            valid = constrain(valid,a.born,self.species.get((a.group,b.seen),0),memo)
+                            if not valid.bits & mask:
+                                break
+                    bits = valid.bits & mask
+                    if bits:
+                        boundary = merge([Edge(valid,bits)],f)
+                        incoming[bound,need].append(Edge(boundary,bits))
+                        if len(incoming)>self.budget:
+                            raise Unresolved('branch_budget')
+        return {key:merge(edges) for key,edges in incoming.items()}
+
+    @staticmethod
+    def stationary_ok(f, query, old):
+        domain = f.scales
+        for s in old:
+            if not s.span:
+                continue
+            a = next(a for a in f.actors if s.track in a.tracks)
+            end = f.ms+query.duration
+            if ((a.state==0 and end-a.since<=3000) or
+                    (a.state==1 and end-a.awake<2000 and end-a.since<=4000)):
+                domain = intersect(domain,a.pos[0]-query.xyz[0],a.pos[2]-query.xyz[2],s.span)
+                if domain is None:
+                    return False
+        return True
+
+    @staticmethod
+    def finish(f, xyz, sightings):
+        # Assignment and reads were pinned at the left cut or at birth.
+        domain = f.scales
+        for s in sightings:
+            a = next((a for a in f.actors if s.track in a.tracks),None)
+            if a is None or s.track in f.retired or not covers(a.pos,xyz,s,0):
+                return None
+            if s.span:
+                domain = intersect(domain,a.pos[0]-xyz[0],a.pos[2]-xyz[2],s.span)
+                if domain is None:
+                    return None
+        return f if domain==f.scales else replace(f,scales=domain)
+
+    @staticmethod
+    def quiet(f, t):
+        # A clock-only interval has exactly one predecessor and no read.
+        # Don't build a physical edge for each idle slot at each update.
+        clock = f.clock+(t.true_ms if t.generate else 0)
+        if (t.generate and clock>=1000) or t.pickup!=(0,) or t.party:
+            return None
+        if not t.move:
+            return Field(clock,f.ms,0,f.actors,f.retired,f.scales)
+        ms = f.ms+t.effective_ms
+        for a in f.actors:
+            if a.state==0:
+                if ms-a.since>1000:
+                    return None
+            elif a.state==1:
+                if not a.prohibited and (ms-a.since>4000 or (ms-a.awake>=2000 and
+                        length(sub(t.xyz,a.pos))<=15*Q//2)):
+                    return None
+            else:
+                return None
+            if not in_retention_box(a.pos,t.xyz):
+                return None
+        return Field(clock,ms,0,f.actors,f.retired,f.scales)
+
     def join(self, parents, ticks, xyz, sightings):
-        # Right-hand deadlines constrain live slots. Only the final match
-        # binds tracks; a feasible intermediate assignment need not be unique.
-        deadlines = self.deadlines(ticks,sightings)
-        rows = {f:merge([Edge(n,n.bits)],f) for f,n in parents.items()}
+        query = Query(self,parents,ticks,xyz,sightings)
         memo = {}
+        rows = self.anchors(parents,query,xyz,memo)
+        if not rows:
+            self.stats['rejected_before_physics'] += 1
+            return {},{}
         for i,t in enumerate(ticks):
             incoming = defaultdict(list)
-            for f,node in rows.items():
-                if i in deadlines:
-                    due,radius = deadlines[i]
-                    if not any(self.match(f,node.bits,xyz,due,radius,geometry_only=True)):
-                        continue
-                for child,edge in self.transitions(f,node,t,memo):
-                    incoming[child].append(edge)
-                    if len(incoming)>self.budget:
-                        raise Unresolved('branch_budget')
-            rows = {f:merge(edges) for f,edges in incoming.items()}
+            for (f,need),node in rows.items():
+                idle = self.quiet(f,t)
+                if idle is not None:
+                    incoming[idle,need].append(Edge(node,node.bits))
+                    continue
+                self.stats['physical_checks'] += 1
+                if not need:
+                    # All reads already pinned: this is the B -> A tail,
+                    # not an unconstrained search for the observed births.
+                    for child,edge in self.transitions(f,node,t,memo):
+                        incoming[child,0].append(edge)
+                else:
+                    for r,clock,mask,sight,rest,after in query.prove(self,i,f,node.bits,t,need):
+                        proof = r,clock,mask,sight,after
+                        for child,edge in self.transitions(f,node,t,memo,proof):
+                            incoming[child,rest].append(edge)
+                if len(incoming)>self.budget:
+                    raise Unresolved('branch_budget')
+            rows = {key:merge(edges) for key,edges in incoming.items()}
             if not rows:
                 return {},{}
+        # Exact position, survival and injectivity for the already bound tracks.
         end = defaultdict(list)
-        for f,node in rows.items():
-            for bound,_ in self.match(f,node.bits,xyz,sightings,geometry_only=True):
-                valid = node
-                for old,a in zip(f.actors,bound.actors):
-                    if a.seen and not old.seen:
-                        valid = constrain(valid,a.born,self.species.get((a.group,a.seen),0),memo)
-                        if not valid.bits:
-                            break
-                if valid.bits:
-                    end[bound].append(Edge(valid,valid.bits))
-                    if len(end)>self.budget:
-                        raise Unresolved('branch_budget')
+        for (f,need),n in rows.items():
+            if not need:
+                bound = self.finish(f,xyz,sightings)
+                if bound is not None:
+                    end[bound].append(Edge(n,n.bits))
         final = {f:merge(edges) for f,edges in end.items()}
         return final,feedback(final)

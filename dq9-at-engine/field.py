@@ -57,6 +57,7 @@ def along(p, direction, d):
     return tuple(x+mul(v,d) for x,v in zip(p,direction))
 
 
+@lru_cache(maxsize=8192)
 def project(p, home, target):
     """Point version of 02031468 then 020733d8. None rejects AFTER selection."""
     delta = sub(p,target)
@@ -137,6 +138,7 @@ class Field:
     y: int = 0
     actors: tuple = ()     # visible game slots, in update order, even off camera
     retired: frozenset = frozenset()
+    scales: tuple = ()     # optional common projection domain, per history
 
 
 @dataclass(frozen=True)
@@ -145,6 +147,7 @@ class Sight:
     relative: tuple        # xmin,xmax,zmin,zmax (Q12)
     first: float           # already visible by this PTS, not a birth time
     track: int
+    span: tuple = ()       # possible screen X of the ground anchor
 
 
 def holds(nodes, xyz, old, rule):
@@ -233,7 +236,7 @@ class Model:
             yield f,bits
             return
         clock = f.clock+t.true_ms
-        f = replace(f,clock=clock)
+        f = Field(clock,f.ms,f.y,f.actors,f.retired,f.scales)
         pose = t.before or t
         if clock < 1000 or len(f.actors)>=12 or crowded(pose.xyz,f.actors):
             yield f,bits
@@ -261,15 +264,18 @@ class Model:
                 if not t.register:
                     yield replace(f,y=y+2),drawn
                     continue
-                # 021a20c0: reuse the first free slot, not the end of birth order.
-                slot = next((i for i,a in enumerate(f.actors) if i!=a.slot),len(f.actors))
-                facing = unit(sub(pose.xyz,pos))
-                yaw = self.motion.bearing(facing[0],facing[2]) if self.motion else 0
-                forward = self.target_facing(yaw) if self.motion else unit(horizontal(facing))
-                actor = Monster(n,n,g['id'],y+2,t.pts,pos,forward,
-                                since=f.ms,slot=slot,yaw=yaw)
-                actors = f.actors[:slot]+(actor,)+f.actors[slot:]
-                yield replace(f,clock=0,y=y+2,actors=actors),drawn
+                yield self.register(f,t,n,g['id'],pos,y+2),drawn
+
+    def register(self, f, t, n, group, pos, b, sight=None):
+        # 021a20c0: reuse the first free slot, not the end of birth order.
+        slot = next((i for i,a in enumerate(f.actors) if i!=a.slot),len(f.actors))
+        facing = unit(sub((t.before or t).xyz,pos))
+        yaw = self.motion.bearing(facing[0],facing[2]) if self.motion else 0
+        forward = self.target_facing(yaw) if self.motion else unit(horizontal(facing))
+        actor = Monster(n,n,group,b,t.pts,pos,forward,since=f.ms,slot=slot,yaw=yaw,
+                        seen=sight.species if sight else 0,tracks=(sight.track,) if sight else ())
+        actors = f.actors[:slot]+(actor,)+f.actors[slot:]
+        return replace(f,clock=0,y=b,actors=actors)
 
     def behaviours(self, a, y, bits):
         # The same species read is used for detection, speed and later sightings.
@@ -392,32 +398,35 @@ class Model:
         if not 0<=t.true_ms<=50 or t.effective_ms<0 or not 0<=t.ticks<=3 or not t.pickup:
             raise ValueError('invalid field update')
         for g,after in self.generation(f,bits,t):
-            for d in t.pickup:
-                row = replace(g,y=g.y+d,ms=g.ms+(t.effective_ms if t.move else 0))
-                pending = [(row,self.shift(after,d))]
-                if t.move:
-                    for original in row.actors:
-                        following = []
-                        for w,mask in pending:
-                            for actor,cost,valid in self.movement(original,w,t,mask):
-                                # 021a1ad0: remove ordinary distant slots immediately,
-                                # before the next slot's occupancy test. Not a track timeout.
-                                far = not in_retention_box(actor.pos,t.xyz) and not any(
-                                    in_retention_box(actor.pos,p) for p in t.party)
-                                if far:
-                                    population = tuple(a for a in w.actors if a is not original)
-                                    following.append((replace(w,y=w.y+cost,actors=population,
-                                                              retired=w.retired.union(actor.tracks)),valid))
-                                elif actor is original and not cost:
-                                    following.append((w,valid))
-                                else:
-                                    i = w.actors.index(original)
-                                    population = w.actors[:i]+(actor,)+w.actors[i+1:]
-                                    following.append((replace(w,y=w.y+cost,actors=population),valid))
-                        pending = following
-                        if len(pending)>self.budget:
-                            raise Unresolved('branch_budget')
-                yield from pending
+            yield from self.after_generation(g,after,t)
+
+    def after_generation(self, g, after, t):
+        for d in t.pickup:
+            row = Field(g.clock,g.ms+(t.effective_ms if t.move else 0),g.y+d,g.actors,g.retired,g.scales)
+            pending = [(row,self.shift(after,d))]
+            if t.move:
+                for original in row.actors:
+                    following = []
+                    for w,mask in pending:
+                        for actor,cost,valid in self.movement(original,w,t,mask):
+                            # 021a1ad0: remove ordinary distant slots immediately,
+                            # before the next slot's occupancy test. Not a track timeout.
+                            far = not in_retention_box(actor.pos,t.xyz) and not any(
+                                in_retention_box(actor.pos,p) for p in t.party)
+                            if far:
+                                population = tuple(a for a in w.actors if a is not original)
+                                following.append((replace(w,y=w.y+cost,actors=population,
+                                                          retired=w.retired.union(actor.tracks)),valid))
+                            elif actor is original and not cost:
+                                following.append((w,valid))
+                            else:
+                                i = w.actors.index(original)
+                                population = w.actors[:i]+(actor,)+w.actors[i+1:]
+                                following.append((replace(w,y=w.y+cost,actors=population),valid))
+                    pending = following
+                    if len(pending)>self.budget:
+                        raise Unresolved('branch_budget')
+            yield from pending
 
     def match(self, f, bits, xyz, sightings, reach=0, *, geometry_only=False):
         """Injective right boundary. Track continuity is independent of leases."""

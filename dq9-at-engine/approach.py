@@ -5,7 +5,8 @@ from itertools import product
 
 from consumers import Sweep, entry_draws
 from field import Field, Sight, Unresolved
-from field_slide import Slide, Support, feedback, read_offsets, witness as trace_witness
+from field_slide import Slide, Support, read_offsets, witness as trace_witness
+from lag_retry import Retry
 from pickup_timer import MAX_STEP_MS, quiet_window
 from player.approach import Path, Walk
 from run import union
@@ -42,6 +43,12 @@ class Approach:
     def __init__(self, session, motion, entries, profiles, atlas=None):
         self.session = session
         self.cfg = session.config['clocked']
+        self.retry = Retry(self.cfg.get('lag_retry',{}))
+        self.projection = self.cfg.get('flat_camera',{})
+        if not isinstance(self.projection,dict) or any(
+                zone not in ('F05','F06') or type(px) is not int or px<0
+                for zone,px in self.projection.items()):
+            raise ValueError('flat_camera requires a pixel allowance per field')
         if any(k in session.config for k in ('tail','pickup','phase_seconds','spacing')) or session.events:
             raise ValueError('do not mix clocked updates and independent observation consumers')
         self.motion,self.entries,self.profiles = motion,entries,profiles
@@ -189,6 +196,7 @@ class Approach:
             raise Unresolved('branch_budget')
         s.bits = union(seed.bits for seed in seeds)
         s.parents = {}
+        self.retry.save(self.lanes,self.sample)
 
     def consume(self, now, marker):
         if self.overflow:
@@ -205,6 +213,8 @@ class Approach:
             if self.sample and abs(pts-self.prev_pts-1/60)>.003:
                 raise Unresolved('capture_cadence')
             self.prev_pts = pts
+            if self.retry.left:
+                self.retry.cues.append((pts,target))
             shared = {}
             for lane in self.lanes:
                 walk = lane.walk
@@ -212,6 +222,8 @@ class Approach:
                     walk.step(pts,target,lambda dt:self.scan(lane.sweep,dt),shared)
             self.sample += 1
         if marker and self.sample and not self.ended:
+            if self.retry.left:
+                self.retry.markers[self.sample].append(marker)
             before = len(self.lanes)
             self.lanes = [lane for lane in self.lanes if lane.walk.inside(marker,self.cfg['marker_margin'])]
             if not self.lanes:
@@ -225,19 +237,19 @@ class Approach:
         self.session.parents = {i:lane.rows for i,lane in enumerate(self.lanes)}
         self.session.bits = union(n.bits for lane in self.lanes for n in lane.rows.values())
 
-    def solve(self, sightings):
+    def joined(self, lanes, sightings):
         s = self.session
         kept,prior_cuts = [],[]
         count = 0
         cache = {}
-        for lane in self.lanes:
+        for lane in lanes:
             walk = lane.walk
             # Identical geometry, clocks and incoming read supports share this
             # join, but retain distinct sweep phases for the next interval.
             key = frozenset(lane.rows.items()),tuple(walk.pending),walk.xyz
             if key not in cache:
                 rows,prior = self.model.join(lane.rows,walk.pending,walk.xyz,sightings)
-                cache[key] = rows,prior,union(feedback(rows,entry=True).values())
+                cache[key] = rows,prior,self.model.entries(rows)
             rows,prior,entry = cache[key]
             if not rows:
                 continue
@@ -250,6 +262,15 @@ class Approach:
             if lane.sources and not sources:
                 raise AssertionError('missing map predecessor')
             kept.append(Lane(walk,lane.sweep,rows,sources,entry))
+        return kept,prior_cuts
+
+    def solve(self, sightings):
+        kept,prior_cuts = self.joined(self.lanes,sightings)
+        if not kept and sightings and self.retry.left:
+            kept,prior_cuts = self.joined(self.retry.alternatives(self),sightings)
+            self.retry.reports.append(dict(zone=self.session.zone,previous_pts=self.session.last,
+                                           trials=self.retry.trials,work=self.retry.work,
+                                           retained=len(kept)))
         if not kept:
             raise Unresolved('no_match_under_assumptions')
         self.feedback = prior_cuts
@@ -257,6 +278,7 @@ class Approach:
         for lane in kept:
             lane.walk.pending.clear()
         self.sync_support()
+        self.retry.save(kept,self.sample)
 
     def witness(self, current, sightings):
         for lane in self.lanes:
@@ -287,13 +309,15 @@ class Approach:
         s = self.session
         joint = defaultdict(int)
         visited = set()
+        if len(self.model.read_cache)>32768:
+            self.model.read_cache.clear()
         for lane in self.lanes:
             for f,node in lane.rows.items():
                 births = tuple(next(a.born for a in f.actors if obs.track in a.tracks)
                                for obs in sightings)
                 if (node,births) not in visited:
                     visited.add((node,births))
-                    for offsets,mask in read_offsets(node,births).items():
+                    for offsets,mask in read_offsets(node,births,memo=self.model.read_cache).items():
                         joint[offsets] |= mask
         entry_bits = union(lane.entry_bits for lane in self.lanes)
         extrema = sorted({next(numbers(s.bits)),s.bits.bit_length()-1})
@@ -306,6 +330,10 @@ class Approach:
         if self.handoff:
             widths = sorted({d for lane in self.lanes for _,_,d in lane.sources})
             bridge['walk_entry'] = dict(self.handoff,supported_draws=widths)
+        if self.retry.reports:
+            bridge['lag_retry'] = list(self.retry.reports)
+        if self.projection:
+            bridge['flat_camera'] = self.projection
         return dict(status='conditional',count=s.bits.bit_count(),pickup=pickup,**bridge,
                     witnesses=[self.witness(a,sightings) for a in extrema],
                     current=list(numbers(s.bits)) if s.bits.bit_count()<=32 else None,
@@ -356,7 +384,12 @@ class Approach:
         for obj in hits:
             sp,x0,x1,z0,z1 = relative_box(obj)
             track = obj['track']
-            sightings.append(Sight(sp,(x0-pad,x1+pad,z0-pad,z1+pad),self.first[track],track))
+            span = ()
+            if name in self.projection and 'xywh' in obj:
+                left,_,width,_ = obj['xywh']
+                px = self.projection[name]
+                span = (left-px,left+width+px)
+            sightings.append(Sight(sp,(x0-pad,x1+pad,z0-pad,z1+pad),self.first[track],track,span))
         self.solve(sightings)
         s.last = now
         return self.describe(sightings)
