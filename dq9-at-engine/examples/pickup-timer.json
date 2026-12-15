@@ -1,0 +1,6 @@
+{
+  "history": "new_game_no_pickups_or_reload",
+  "effective_ms": [3610000, 4700000],
+  "untracked_ms": 10000,
+  "max_calls": 300000
+}

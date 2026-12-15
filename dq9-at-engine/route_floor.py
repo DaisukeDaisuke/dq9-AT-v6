@@ -9,6 +9,7 @@ from functools import lru_cache
 import json
 from pathlib import Path
 
+from pickup_timer import attach_timer
 from rta_birth_relation import birth_guards, read_groups
 from shrine import Tape
 
@@ -146,18 +147,28 @@ def main():
     p.add_argument('--loads',action='store_true',help='assume successful ordinary container loads')
     p.add_argument('--scenario-out',type=Path,help='write conditional clocked approach scenario')
     p.add_argument('--legacy',action='store_true',help='write the chapter 55 observation-cut baseline instead')
+    p.add_argument('--pickup-timer',type=Path,help='embed external pickup time bounds in the clocked scenario')
+    p.add_argument('--entry-width',type=int,help='diagnostic F05 window size from the unchanged floor')
     args = p.parse_args()
+    if args.pickup_timer or args.entry_width is not None:
+        if not args.scenario_out or args.legacy:
+            p.error('--pickup-timer and --entry-width require a clocked --scenario-out')
+        if args.entry_width is not None and args.entry_width<1:
+            p.error('--entry-width must be positive')
     data = json.loads(args.ledger.read_text(encoding='utf-8'))
     report = analyze(args.rom,data,args.loads)
     if args.scenario_out:
         template = 'live-hypothesis.json' if args.legacy else 'clocked.json'
         cfg = json.loads(Path(__file__).with_name('examples').joinpath(template).read_text())
         cfg['seed'] = data['seed']
-        if report['lower']>3000:
+        if args.pickup_timer:
+            attach_timer(cfg,args.pickup_timer)
+        upper = 3000 if args.entry_width is None else report['lower']+args.entry_width-1
+        if report['lower']>upper:
             raise ValueError('conditional approach window exhausted')
-        cfg['entry_window'] = [report['lower'],3000]
+        cfg['entry_window'] = [report['lower'],upper]
         cfg['evidence'] = dict(origin=report['origin'],lower=report['lower'],episodes=[])
-        cfg['scope'] = 'conditional F05 entry <=3000; NOT implied by first F01 upper bound'
+        cfg['scope'] = f'conditional F05 entry <={upper}; NOT implied by first F01 upper bound'
         args.scenario_out.write_text(json.dumps(cfg,indent=2)+'\n',encoding='utf-8')
     print(json.dumps(report,ensure_ascii=False))
 

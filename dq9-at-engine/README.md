@@ -1,6 +1,8 @@
 # ふういんのほこらのメタルスライム初回出現 PoC
 
-**[屋外の占有・抽選を入口まで逆拘束する推論と検証](docs/60-entry-slide.md)**。`route_floor.py --scenario-out` はこの経路を生成する。[57章](docs/57-clocked-approach.md)のF06継続観測での矛盾を修正。[レビュー修正と特殊枠の周期反映後](docs/62-review-fixes.md)、4734.933秒の現在ATは条件付き186件。[通常採取の履歴](docs/61-pickup-history.md)・広間への総消費・最速操作は未解決。52・55章の比較用には `--legacy` を追加する。
+**[独立した外部時計で採取の再抽選を除外する](docs/68-external-pickup-timer.md)**。`python pickup_timer.py ROM TIMER.json` で映像なしに点検できる。`route_floor.py --scenario-out` で生成したシナリオには、生成時または `live.py` 実行時に `--pickup-timer FILE` を指定する。時計なし・境界未解決は `pickup_clock_unresolved`。`examples/pickup-timer.json` は仮の入力例で実測値ではない。
+
+**[屋外の占有・抽選を入口まで逆拘束する推論と検証](docs/60-entry-slide.md)**。[62章の186件](docs/62-review-fixes.md)は旧採取位相での比較値。外部時計例・F05入口幅2万・地図間総差0〜8では4734.933秒の現在ATは条件付き3件。広間への総消費・最速操作は未解決。52・55章の比較用には `--legacy` を追加する。
 
 **[ウォルロ地方初進入からの連続AT下限・直前への引継ぎ](docs/52-route-floor.md)**。`route_floor.py` は目視で確認した通常出生の必要条件を使う。初進入時の上限と後半の仮定を区別する。
 

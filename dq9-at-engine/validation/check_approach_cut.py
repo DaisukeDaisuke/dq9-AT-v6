@@ -125,7 +125,7 @@ def ambiguity(session):
                     widths[a].add(width)
                 if width>1 and (example is None or width>example['size']):
                     example = dict(size=width, Z=z, reads=reads, species=species, A=sorted(values),
-                                   next_index=lane.sweep.index,path=lane.walk.path)
+                                   next_index=getattr(lane.sweep,'index',None),path=lane.walk.path)
             by_species.update(len(v) for v in species_groups.values())
     assert set(widths)==set(numbers(session.bits))
     print('states by |A|',dict(sorted(by_state.items())))

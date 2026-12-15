@@ -20,6 +20,7 @@ from shrine import Actor, Branch, Opportunity, Tape, opportunity, update, number
 from consumers import between, entry_draws, entry_floor, ordinary_profiles, pickup_schedule
 from reaction import load_behaviours, reachable
 from approach import Approach
+from pickup_timer import attach_timer
 from field import Unresolved
 from player.approach import direction, route as approach_entries
 from player.movement import Motion
@@ -430,6 +431,8 @@ def stream(args):
     plans = []
     if args.scenario:
         config = json.loads(args.scenario.read_text(encoding='utf-8'))
+        if args.pickup_timer:
+            attach_timer(config,args.pickup_timer)
         events = pickup_schedule(args.rom,config['pickup']) if 'pickup' in config else ()
         extra = {}
         if 'clocked' in config:
@@ -488,8 +491,11 @@ if __name__ == '__main__':
     p = parser()
     p.add_argument('--rom',required=True,type=Path)
     p.add_argument('--scenario',type=Path,help='conditional AT experiment; otherwise observations only')
+    p.add_argument('--pickup-timer',type=Path,help='external pickup time bounds for a clocked scenario')
     p.add_argument('--hz',type=float,default=15.)
     args = p.parse_args()
+    if args.pickup_timer and not args.scenario:
+        p.error('--pickup-timer requires --scenario')
     if not 0 < args.hz <= 240:
         p.error('invalid sample frequency')
     for record in stream(args):

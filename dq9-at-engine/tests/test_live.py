@@ -97,6 +97,58 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(s.observe('F06',3.04,marker,[])['status'],'interrupted_input')
         self.assertEqual(arrival(s,[])['status'],'unresolved_observations')
 
+    def test_external_timer_excludes_pickups_but_keeps_floor_and_map_gap(self):
+        from live import Online, arrival
+        from tests.test_field import GROUP12,NODES,P,Q,RULES
+        from tests.test_pickup_timer import timer
+
+        class Still:
+            table = [(0,Q)]*4096
+            def step(self,state,goal,ticks):
+                return state
+            def bearing(self,x,z):
+                return 0
+
+        def session(**sweep):
+            spec = dict(phases=[0],homes=['global'],start_ms=dict(F05=[950],F06=[950]),
+                        profiles=[dict(true_ms=50,effective_ms=33,ticks=2)],gap_scan_ms=[33],sweep=sweep)
+            cfg = dict(entry_window=[0,12],evidence=dict(lower=12,episodes=[]),seed=1,
+                       draw_budget=64,tod=1,branch_budget=32,gaps={'F05>F06':[1]},clocked=spec)
+            maps = {n:(NODES,[GROUP12]) for n in (20005,20006)}
+            entries = {name:dict(xyz=P,yaw_signed=0) for name in ('F05','F06')}
+            return Online(maps,cfg,RULES,motion=Still(),entries=entries,profiles={1:(30,1,4)})
+
+        for spec in ({},dict(timer=timer(3599000,3610000))):
+            s = session(**spec)
+            self.assertEqual(s.observe('F05',0,None,[])['status'],'pickup_clock_unresolved')
+            self.assertEqual(s.bits,1<<12)
+        with self.assertRaises(ValueError):
+            session(timer=timer(4000000),phases=[dict(sweep=30)])
+
+        for margin in (150,149,99):
+            s = session(timer=timer(5399399-margin))
+            obj = dict(samples=2,species=56,foot=[60,145],track=7)
+            s.clocked.cue(0,0)
+            r = s.observe('F05',0,None,[obj])
+            self.assertEqual((r['entry_floor'],r['current']),(12,[14]))
+            self.assertEqual(r['pickup']['remaining_ms'],margin-50)
+            self.assertIsNone(r['witnesses'][0]['sweep'])
+            s.observe('dark',1,None,[])
+            # The PTS difference does not supply the pickup clock. The gap
+            # draws and the explicitly modeled gap update are independent.
+            s.clocked.cue(300,0)
+            r = s.observe('F06',300,None,[])
+            if margin<150:
+                self.assertEqual(r['status'],'pickup_clock_unresolved')
+                self.assertEqual(arrival(s,[])['status'],'unresolved_observations')
+            else:
+                self.assertIsNone(r)
+                s.clocked.solve([])
+                self.assertEqual(s.bits,1<<17)
+                lane, = s.clocked.lanes
+                self.assertEqual(lane.sweep.elapsed_upper_ms,150)
+                self.assertEqual(lane.sources[0][1:],(1<<14,1))
+
     def test_only_a_broken_ray_can_change_local_offset(self):
         from live import Online
         from tests.test_field import GROUP12,NODES,P,Q,RULES

@@ -6,15 +6,22 @@ from itertools import product
 from consumers import Sweep, entry_draws
 from field import Field, Sight, Unresolved
 from field_slide import Slide, Support, feedback, read_offsets, witness as trace_witness
+from pickup_timer import MAX_STEP_MS, quiet_window
 from player.approach import Path, Walk
 from run import union
 from shrine import numbers
 
 
 @dataclass
+class QuietClock:
+    # No sweep index is known or needed while inside the exclusion window.
+    elapsed_upper_ms: int = 0
+
+
+@dataclass
 class Lane:
     walk: Walk
-    sweep: Sweep
+    sweep: Sweep | QuietClock
     rows: dict
     sources: tuple = ()       # (previous path, AT mask before gap, gap width)
     entry_bits: int = 0
@@ -22,7 +29,7 @@ class Lane:
 
 @dataclass
 class Seed:
-    sweep: Sweep
+    sweep: Sweep | QuietClock
     bits: int
     rule: str
     bias: int
@@ -37,6 +44,10 @@ class Approach:
         if any(k in session.config for k in ('tail','pickup','phase_seconds','spacing')) or session.events:
             raise ValueError('do not mix clocked updates and independent observation consumers')
         self.motion,self.entries,self.profiles = motion,entries,profiles
+        spec = self.cfg['sweep']
+        if 'timer' in spec and 'phases' in spec:
+            raise ValueError('do not mix pickup timer bounds and sweep phases')
+        self.window = quiet_window(profiles,spec['timer']) if 'timer' in spec else None
         self.cues = deque(maxlen=120)
         self.overflow = False
         self.lanes = []
@@ -55,6 +66,14 @@ class Approach:
         self.cues.append((pts,target))
 
     def scan(self, sweep, ms):
+        if isinstance(sweep,QuietClock):
+            # Do not take the movement model's nominal 33/34 ms as a
+            # guaranteed timer delta. Charge the entire possible increment.
+            if (type(ms) is not int or not 0<=ms<=MAX_STEP_MS or
+                    sweep.elapsed_upper_ms+MAX_STEP_MS>self.window.safe_for_ms):
+                raise Unresolved('pickup_clock_unresolved')
+            sweep.elapsed_upper_ms += MAX_STEP_MS
+            return (0,)
         spec = self.cfg['sweep']
         try:
             return sweep.tick(ms,full=spec.get('full',{}).get(str(sweep.index)),
@@ -68,9 +87,14 @@ class Approach:
         if s.zone is None:
             if name != self.cfg.get('start','F05'):
                 raise Unresolved('unidentified_entry')
-            for phase,rule,bias in product(self.cfg['sweep']['phases'],self.cfg['homes'],
-                                           self.cfg.get('yaw_offsets',[0])):
-                clock = Sweep(self.profiles,window_start=phase['sweep'],**phase)
+            if self.window is not None:
+                clocks = [QuietClock()]
+            else:
+                phases = self.cfg['sweep'].get('phases')
+                if not phases:
+                    raise Unresolved('pickup_clock_unresolved')
+                clocks = [Sweep(self.profiles,window_start=p['sweep'],**p) for p in phases]
+            for clock,rule,bias in product(clocks,self.cfg['homes'],self.cfg.get('yaw_offsets',[0])):
                 yield Seed(clock,s.bits,rule,bias,residuals)
             return
         if (s.zone,name)!=('F05','F06'):
@@ -82,14 +106,21 @@ class Approach:
         # from the END of this run, not from the last new enemy sighting.
         self.solve([])
         seeds = defaultdict(lambda:defaultdict(int))
+        elapsed = 0
         for lane in self.lanes:
-            clock = lane.sweep
+            clock = replace(lane.sweep)
             bits = union(n.bits for n in lane.rows.values())
             widths = set(entry_draws(gap))
             for dt in self.cfg.get('gap_scan_ms',[]):
                 draws = self.scan(clock,dt)
                 widths = {w+d for w in widths for d in draws}
-            phase = clock.seconds,clock.index,clock.sweep,clock.window_start
+            if isinstance(clock,QuietClock):
+                # A common upper bound preserves the exclusion proof without
+                # duplicating F06 for every F05 walk duration.
+                elapsed = max(elapsed,clock.elapsed_upper_ms)
+                phase = None
+            else:
+                phase = clock.seconds,clock.index,clock.sweep,clock.window_start
             path = lane.walk.path
             # Reset leases, not the player class or camera/input calibration.
             # Only a break in the measured ray permits a new measurement
@@ -101,7 +132,8 @@ class Approach:
         for (phase,rule,bias,offsets),parents in seeds.items():
             sources = tuple((path,bits,d) for (path,d),bits in parents.items())
             bits = union(self.model.shift(b,d) for _,b,d in sources)
-            yield Seed(Sweep(self.profiles,*phase),bits,rule,bias,offsets,sources)
+            clock = QuietClock(elapsed) if phase is None else Sweep(self.profiles,*phase)
+            yield Seed(clock,bits,rule,bias,offsets,sources)
 
     def enter(self, name, now):
         s = self.session
@@ -218,7 +250,8 @@ class Approach:
                                 births=[dict(node=self.model.nodes[a.birth]['id'],born=a.born,B=b,
                                              xyz=a.pos) for a,b in births],
                                 xyz=lane.walk.xyz,home=self.model.nodes[lane.walk.home]['id'],
-                                sweep=lane.sweep.sweep,index=lane.sweep.index,
+                                sweep=None if self.window else lane.sweep.sweep,
+                                index=None if self.window else lane.sweep.index,
                                 matched=[actor(next(a for a in f.actors if o.track in a.tracks))
                                          for o in sightings])
         raise AssertionError('missing field support')
@@ -238,7 +271,12 @@ class Approach:
                         joint[offsets] |= mask
         entry_bits = union(lane.entry_bits for lane in self.lanes)
         extrema = sorted({next(numbers(s.bits)),s.bits.bit_length()-1})
-        return dict(status='conditional',count=s.bits.bit_count(),
+        pickup = None
+        if self.window:
+            used = max(l.sweep.elapsed_upper_ms for l in self.lanes)
+            pickup = dict(status='excluded',**asdict(self.window),elapsed_upper_ms=used,
+                          remaining_ms=self.window.safe_for_ms-used)
+        return dict(status='conditional',count=s.bits.bit_count(),pickup=pickup,
                     witnesses=[self.witness(a,sightings) for a in extrema],
                     current=list(numbers(s.bits)) if s.bits.bit_count()<=32 else None,
                     paths=len(self.lanes),branches=sum(len(lane.rows) for lane in self.lanes),

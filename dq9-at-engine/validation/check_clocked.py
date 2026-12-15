@@ -111,7 +111,7 @@ def audit(rom, video, config, records, offline_budget=None):
         raise AssertionError('no clocked evidence to compare')
     print('equal cuts',checks,'extra boundaries',cuts)
     print('surviving paths',sorted({(l.walk.path.yaw_offset,l.walk.path.cue_offset,l.walk.path.phase,
-                                     l.walk.path.start_ms,l.walk.path.profile,l.sweep.window_start)
+                                     l.walk.path.start_ms,l.walk.path.profile,getattr(l.sweep,'window_start',None))
                                     for l in normal.clocked.lanes}))
     print('active leases (birth, held, pts)',sorted({tuple((normal.clocked.model.nodes[a.birth]['id'],
                                                            normal.clocked.model.nodes[a.held]['id'],a.born)

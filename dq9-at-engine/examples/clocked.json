@@ -11,9 +11,6 @@
     },
     "profiles": [{"true_ms":33,"ticks":2},{"true_ms":34,"ticks":2}],
     "marker_margin": 4096, "foot_margin": 2048, "continuations": "active",
-    "sweep": {
-      "spring": 0,
-      "phases": [{"sweep":29,"seconds":0,"index":0}, {"sweep":30,"seconds":31,"index":0}]
-    }
+    "sweep": {"spring": 0}
   }
 }
