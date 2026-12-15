@@ -11,7 +11,7 @@ from itertools import product
 import json
 from pathlib import Path
 
-from rom.rom_assets import narc, nitro, script
+from rom.rom_assets import fixed, lz, narc, nitro, script
 
 
 CATALOG = Path(__file__).with_name('data')/'map-entry-at.json'
@@ -204,6 +204,41 @@ class Load:
                        for m in range(self.markers[0], self.markers[1]+1)})
 
 
+def walk_edges(db, get, behaviours):
+    """Ordinary solo exits on the approach. Never infer a total from load costs."""
+    from rta_birth_relation import read_groups
+    result = {}
+    for src,dst in [('F05','F06'),('F06','D04')]:
+        exits = []
+        for name,blob in narc(get('map/'+src+'.ambl')):
+            if not name.endswith('.bmbl'):
+                continue
+            for op,v in script(lz(blob) if blob[0]==16 else blob):
+                if op==114 and v[8]==dst:
+                    exits.append(v)
+        exit_row, = exits
+        if exit_row[6:8] != [0,0]:
+            raise ValueError('expected unrotated automatic exit')
+        # func_0201ce80 + IsPointInBoundingBox: inclusive Q12 corners.
+        center = list(map(fixed,exit_row[:3]))
+        half = [fixed(x)//2 for x in exit_row[3:6]]
+        groups = read_groups(get('prm/encfld.bin'),db.zones[src])
+        species = sorted({s for g in groups for s,w in g['entries'] if w})
+        # 02078998: only high=3 or low=2 actually calls rand. Reject
+        # unsupported movement modes instead of assigning them zero.
+        if not species or any(behaviours[s].mode!=1 or behaviours[s].high not in (0,1,2)
+                              or behaviours[s].low not in (0,1) for s in species):
+            raise ValueError('unexpected field reaction or movement mode')
+        result[src+'>'+dst] = dict(
+            exit_box_q12=[[x-h,x+h] for x,h in zip(center,half)],
+            source_species=species, source_reaction_draws=0,
+            source_mode=1,
+            destination_nonmarker_draws=db.load(dst,mode='no_markers').draws,
+            destination_uncollected_draws=db.load(dst,uncollected=True).draws,
+            total_draws=None)
+    return result
+
+
 class Atlas:
     """Evaluate a compiled JPN map entry by short name or decimal ID."""
     def __init__(self, catalog=CATALOG):
@@ -213,6 +248,7 @@ class Atlas:
         self.maps = data['maps']
         self.zones = {m['key']:int(z) for z,m in self.maps.items()}
         self.zoom = data['zoom']
+        self.walk_edges = data.get('walk_edges',{})
 
     def load(self, key, story=None, night=None, *, flags=None, inactive_quests=False,
              uncollected=False, spring=None, mode='normal'):
@@ -307,6 +343,8 @@ class MapLoads(Atlas):
                     row['markers'] = bounds
         if len(self.zones)!=len(zones) or len(self.maps)!=len(zones):
             raise ValueError('duplicate map identifier')
+        from reaction import read_behaviours
+        self.walk_edges = walk_edges(self,get,read_behaviours(get('prm/fld_mons_data.bin')))
         self.zoom = {str(v[0]):dict(name=v[2],zone=v[4],key=self.maps[str(v[4])]['key'],
                                      xyz_q12=[int(x*4096) for x in v[6:9]])
                      for op,v in script(get('map/looladata.bin')) if op==103}

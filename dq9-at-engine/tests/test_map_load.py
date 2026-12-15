@@ -50,6 +50,10 @@ class MapLoadTests(unittest.TestCase):
                     db.load(zone)
             else:
                 self.assertEqual(db.load(zone).draws,row['load_draws'])
+                self.assertEqual(row['load_bounds'],[row['load_draws'][0],row['load_draws'][-1]])
+                if 'markers' in row:
+                    costs = db.load(zone,uncollected=True).draws
+                    self.assertEqual(row['uncollected_load_bounds'],[costs[0],costs[-1]])
         self.assertEqual(len(db.zoom),18)
         for i,d in db.zoom.items():
             self.assertEqual(db.zoom_load(i).draws,d['landing_draws'])
@@ -57,6 +61,27 @@ class MapLoadTests(unittest.TestCase):
         self.assertNotEqual(db.zoom['4']['xyz_q12'],db.zoom['5']['xyz_q12'])
         self.assertEqual(db.zoom_load(3,uncollected=True).draws,[3,4,5,6,7])
         self.assertEqual(db.load('F06',uncollected=True).draws,list(range(4,12)))
+
+    def test_walk_edges_are_not_total_costs(self):
+        db = Atlas()
+        self.assertEqual(db.maps['20005']['uncollected_load_bounds'],[3,7])
+        self.assertEqual(db.maps['20006']['load_bounds'],[0,11])
+        west = db.walk_edges['F05>F06']
+        self.assertEqual(west['exit_box_q12'],[[-119*4096,-111*4096],[-2048,18432],[-39*4096,-31*4096]])
+        self.assertEqual(west['source_species'],[10,22,51,78,147])
+        for key,base in [('F05>F06',[0]),('F06>D04',[2])]:
+            edge = db.walk_edges[key]
+            self.assertEqual(edge['source_reaction_draws'],0)
+            self.assertEqual(edge['destination_nonmarker_draws'],base)
+            self.assertEqual(edge['destination_uncollected_draws'],db.load(key.split('>')[1],uncollected=True).draws)
+            self.assertIsNone(edge['total_draws'])
+
+    def test_gap_keeps_the_suffix_of_the_same_parent(self):
+        from validation.walk_cut import compare
+        # The modeled endpoint can be later than the exit. -1+7 is 6,
+        # but the +7 suffix belongs only to the first AT, not the second.
+        report = compare({(10,-1,7),(11,-1,3),(12,10,5),(13,27,5)},set(range(4,12)))
+        self.assertEqual(report,dict(arrow=[12],contact=[10],envelope=[10,12]))
 
     def test_shared_placement_conditions(self):
         db = Atlas()

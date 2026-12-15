@@ -40,7 +40,10 @@ class Behaviour:
 def load_behaviours(path):
     from rom.rom_assets import nitro
     rom = Path(path).read_bytes()
-    b = rom[slice(*nitro(rom)['data/prm/fld_mons_data.bin'])]
+    return read_behaviours(rom[slice(*nitro(rom)['data/prm/fld_mons_data.bin'])])
+
+
+def read_behaviours(b):
     pos, result = 16, {}
     while pos+4 <= len(b):
         tag, = unpack_from('<I',b,pos)
