@@ -61,7 +61,10 @@ def observed(tape, nodes, groups, parents, window):
 
 
 def warp_traces(rom, search):
-    """Free floor, one leader, position sampled after the movement update."""
+    """Free floor, one leader. Explicit blocked_updates selects JPN ordering.
+
+    Without it, reproduce the legacy post-move diagnostic only.
+    """
     from player.movement import Motion, State, TAU
     from rom.rom_assets import Assets
     assets = Assets(rom)
@@ -71,17 +74,29 @@ def warp_traces(rom, search):
     ticks, dt, length = search['ticks'], search['true_ms'], search['updates']
     if not 1 <= ticks <= 3 or not 1 <= dt <= 50 or length <= 0:
         raise ValueError('invalid timing hypothesis')
+    blocked = search.get('blocked_updates',0)
+    if type(blocked) is not int or not 0<=blocked<=length:
+        raise ValueError('invalid input gate')
+    ordered = 'blocked_updates' in search
     for up in search['up']:
         for down in search['down']:
-            if min(up, down) < 0 or up + down > length:
+            if min(up, down) < 0 or blocked + up + down > length:
                 raise ValueError('invalid button duration')
             state = State(x, z, warp['facing'], 0)
+            target,run = state.yaw,False
             trace = []
             for i in range(length):
-                direction = assets.dpad[0] if i < up else assets.dpad[1] if i < up+down else None
-                state = motion.step(state, direction, ticks)
+                k = i-blocked
+                direction = assets.dpad[0] if 0<=k<up else assets.dpad[1] if up<=k<up+down else None
+                if not ordered:
+                    state = motion.step(state, direction, ticks)
                 si, co = map(int, motion.table[(state.yaw << 12) // TAU])
                 trace.append((dt, (state.x, y, state.z), (si, 0, co)))
+                if ordered:
+                    state = motion.step(state,target,ticks,run=run)
+                    run = direction is not None
+                    if run:
+                        target = direction
             yield f'up:{up} down:{down} release', trace
 
 

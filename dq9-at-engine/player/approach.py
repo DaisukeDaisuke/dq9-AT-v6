@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-from field import Tick, holds
+from field import Pose, Tick, Unresolved, holds
 from player.movement import State, TAU, q
 from rom.rom_assets import fixed, lz, narc, nitro, script
 
@@ -65,9 +65,16 @@ class Path:
     cue_offset: int = 0       # residual for one continuous arrow observation
 
 
+@dataclass(frozen=True)
+class Crossing:
+    pts: float
+    update: int
+    xyz: tuple
+
+
 class Walk:
     """A finite Q12 path, persisted across all observation cuts of this zone."""
-    def __init__(self, motion, entry, nodes, path, profile, tod):
+    def __init__(self, motion, entry, nodes, path, profile, tod, *, exit_box=None):
         x,self.height,z = entry['xyz']
         self.motion = motion
         self.state = State(x,z,entry['yaw_signed']%TAU,0)
@@ -75,6 +82,10 @@ class Walk:
         self.home = holds(nodes,entry['xyz'],None,path.home_rule)
         self.index = self.elapsed = 0
         self.pending = []
+        self.exit_box = exit_box
+        self.crossing = None
+        self.fade_ms = 0
+        self.target = self.state.yaw
 
     @property
     def xyz(self):
@@ -91,11 +102,30 @@ class Walk:
         # One video sample in one map. Timers and RNG do not affect free
         # movement; the old pose, held node and this actual tick count do.
         old = self.state
-        key = (old.x,old.z,old.yaw,old.speed,self.height,self.home,self.path.home_rule,target,ticks)
+        before = None
+        loading = self.crossing is not None
+        run = True
+        if self.exit_box is not None:
+            # Normal solo ordering: generation, latched movement, new input,
+            # enemies, exit test. Stage 0 requests standstill on the NEXT tick.
+            si,co = map(int,self.motion.table[(old.yaw<<12)//TAU])
+            before = Pose(self.xyz,(si,0,co),self.home)
+            command,target = target,self.target
+            run = self.index>0 and not loading
+            if loading:
+                if type(effective) is not int or not 0<=effective<=50:
+                    raise Unresolved('source_fade_unresolved')
+                self.fade_ms += effective
+            else:
+                self.target = command
+        key = (old.x,old.z,old.yaw,old.speed,self.height,self.home,self.path.home_rule,target,ticks,run)
         if shared is not None and key in shared:
             self.state,self.home,si,co = shared[key]
         else:
-            self.state = self.motion.step(old,target,ticks)
+            if run:
+                self.state = self.motion.step(old,target,ticks)
+            else:
+                self.state = self.motion.step(old,target,ticks,run=False)
             self.home = holds(self.nodes,self.xyz,self.home,self.path.home_rule)
             si,co = map(int,self.motion.table[(self.state.yaw<<12)//TAU])
             if shared is not None:
@@ -103,11 +133,14 @@ class Walk:
         xyz = self.xyz
         enabled = self.elapsed >= -self.path.start_ms
         self.pending.append(Tick(pts,xyz,(si,0,co),self.home,change.get('tod',self.tod),
-                                 dt,effective,ticks,scan(effective) if change.get('scan',True) else (0,),
-                                 generate=change.get('generate',enabled),move=change.get('move',True),
-                                 register=change.get('register',True)))
+                                 dt,effective,ticks,scan(effective) if not loading and change.get('scan',True) else (0,),
+                                 generate=not loading and change.get('generate',enabled),move=change.get('move',True),
+                                 register=change.get('register',True),before=before))
         self.index += 1
         self.elapsed += dt
+        if self.exit_box is not None and not loading and all(
+                lo<=x<=hi for x,(lo,hi) in zip(xyz,self.exit_box,strict=True)):
+            self.crossing = Crossing(pts,self.index,xyz)
 
     def inside(self, marker, margin):
         return all(lo-margin<=p<=hi+margin for (lo,hi),p in zip(marker,(self.state.x,self.state.z)))

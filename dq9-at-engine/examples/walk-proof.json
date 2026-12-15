@@ -1,0 +1,4 @@
+{
+  "F05>F06": {"uncollected": true, "stage2_wait_ms": 0, "other_draws": [0]},
+  "F06>first_shrine": {"stage2_wait_ms": 0}
+}

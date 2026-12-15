@@ -21,11 +21,17 @@ class Unresolved(Exception):
 
 
 def sub(a, b):
-    return tuple(x-y for x,y in zip(a,b))
+    return a[0]-b[0],a[1]-b[1],a[2]-b[2]
 
 
 def length(v):
-    return (isqrt(sum(x*x for x in v) << 2)+1) >> 1
+    x,y,z = v
+    return (isqrt((x*x+y*y+z*z) << 2)+1) >> 1
+
+
+def in_retention_box(pos, player):
+    return (abs(pos[0]-player[0])<=25*Q and abs(pos[1]-player[1])<=25*Q
+            and abs(pos[2]-player[2])<=25*Q)
 
 
 def dot(a, b):
@@ -76,6 +82,14 @@ def project(p, home, target):
 
 
 @dataclass(frozen=True, slots=True)
+class Pose:
+    xyz: tuple
+    facing: tuple
+    home: int
+    party: tuple = ()
+
+
+@dataclass(frozen=True, slots=True)
 class Tick:
     pts: float
     xyz: tuple
@@ -90,6 +104,7 @@ class Tick:
     generate: bool = True
     move: bool = True
     register: bool = True
+    before: Pose | None = None  # generation; xyz/facing/home above are post-move
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,6 +198,9 @@ class Model:
                 self.groups_at[n,tod] = [(g,tape.mask(*scaled_range(len(gs),j,j+1)))
                                          for j,g in enumerate(gs)]
         self.selector = lru_cache(maxsize=512)(self._selector)
+        # The same slot often moves identically on several incoming masks.
+        # Cache only the physical step, never detection, occupancy or reads.
+        self.travel = lru_cache(maxsize=4096)(self._travel)
 
     def _selector(self, xyz, facing, home, tod):
         if not self.nodes[home]['adj']:
@@ -216,19 +234,20 @@ class Model:
             return
         clock = f.clock+t.true_ms
         f = replace(f,clock=clock)
-        if clock < 1000 or len(f.actors)>=12 or crowded(t.xyz,f.actors):
+        pose = t.before or t
+        if clock < 1000 or len(f.actors)>=12 or crowded(pose.xyz,f.actors):
             yield f,bits
             return
-        op = self.selector(t.xyz,t.facing,t.home,t.tod)
+        op = self.selector(pose.xyz,pose.facing,pose.home,t.tod)
         choices,mod = op.select({a.held for a in f.actors}) if op else ((),False)
         if not choices:
             yield f,bits
             return
         y = f.y+mod
         for n,selected in self.choices(bits,choices,mod):
-            pos = project(t.xyz,self.coords[t.home],self.coords[n])
+            pos = project(pose.xyz,self.coords[pose.home],self.coords[n])
             groups = self.groups_at[n,int(bool(t.tod))]
-            if self.nodes[n]['flags'] & 2 or not groups or not spawn_ok(pos,t,f.actors):
+            if self.nodes[n]['flags'] & 2 or not groups or not spawn_ok(pos,pose,f.actors):
                 yield replace(f,y=y),selected
                 continue
             for g,guard in groups:
@@ -244,7 +263,7 @@ class Model:
                     continue
                 # 021a20c0: reuse the first free slot, not the end of birth order.
                 slot = next((i for i,a in enumerate(f.actors) if i!=a.slot),len(f.actors))
-                facing = unit(sub(t.xyz,pos))
+                facing = unit(sub(pose.xyz,pos))
                 yaw = self.motion.bearing(facing[0],facing[2]) if self.motion else 0
                 forward = self.target_facing(yaw) if self.motion else unit(horizontal(facing))
                 actor = Monster(n,n,g['id'],y+2,t.pts,pos,forward,
@@ -312,25 +331,27 @@ class Model:
             goal = t.xyz if state == 4 else along(a.pos,unit(sub(t.xyz,a.pos)),(10 if state==5 else -10)*Q)
             yield replace(a,state=state,since=f.ms,goal=goal,speed=450,first=False),cost,support
 
-    def movement(self, a, f, t, bits):
+    def _travel(self, a, ticks):
         # Flat unobstructed travel. The held index changes at selection,
         # never by snapping the position to it.
+        facing = unit(sub(a.goal,a.pos))
+        if self.motion:
+            target = self.motion.bearing(facing[0],facing[2])
+            turn = 0x97 if a.state==4 else 0x328
+            yaw,dx,dz = self.motion.travel(a.yaw,target,a.speed,turn,ticks)
+            x,y,z = a.pos
+            return replace(a,pos=(x+dx,y,z+dz),yaw=yaw,facing=self.target_facing(target))
+        facing = unit(horizontal(facing))
+        return replace(a,pos=along(a.pos,facing,a.speed*ticks),facing=facing)
+
+    def movement(self, a, f, t, bits):
         if a.state == 0:
             if f.ms-a.since > 1000:
                 a = replace(a,state=1,since=f.ms,awake=f.ms)
             yield a,0,bits
             return
         if a.state in (2,4,5,6,10):
-            facing = unit(sub(a.goal,a.pos))
-            if self.motion:
-                target = self.motion.bearing(facing[0],facing[2])
-                turn = 0x97 if a.state==4 else 0x328
-                yaw,dx,dz = self.motion.travel(a.yaw,target,a.speed,turn,t.ticks)
-                x,y,z = a.pos
-                a = replace(a,pos=(x+dx,y,z+dz),yaw=yaw,facing=self.target_facing(target))
-            else:  # synthetic point tests without the ROM angle tables
-                facing = unit(horizontal(facing))
-                a = replace(a,pos=along(a.pos,facing,a.speed*t.ticks),facing=facing)
+            a = self.travel(a,t.ticks)
         if a.state in (4,5,6):
             d = length(sub(t.xyz,a.pos))
             done = (d>15*Q//2 or d<Q) if a.state==4 else length(horizontal(sub(a.goal,a.pos)))<3*Q//2
@@ -381,8 +402,8 @@ class Model:
                             for actor,cost,valid in self.movement(original,w,t,mask):
                                 # 021a1ad0: remove ordinary distant slots immediately,
                                 # before the next slot's occupancy test. Not a track timeout.
-                                far = not any(all(abs(x-y)<=25*Q for x,y in zip(actor.pos,p))
-                                              for p in (t.xyz,*t.party))
+                                far = not in_retention_box(actor.pos,t.xyz) and not any(
+                                    in_retention_box(actor.pos,p) for p in t.party)
                                 if far:
                                     population = tuple(a for a in w.actors if a is not original)
                                     following.append((replace(w,y=w.y+cost,actors=population,

@@ -13,7 +13,10 @@ def div(a,b):
     # NitroSDK hardware division: 64/32 quotient then rounded Q12 result.
     a,b=int(a),int(b);assert b>0 and a>=0
     return (((a<<32)//b)+(1<<19))>>20
-def diff(a,b):return (b-a+PI)%TAU-PI
+def diff(a,b):
+    # JPN fix32SignedAngleDistance wraps only beyond a half turn.
+    d = (b-a+PI)%TAU-PI
+    return PI if d == -PI and b>a else d
 def q(raw,scale):return int(np.float32(mul(raw,scale))/4096)
 def bounds(mini,scale):
     def lower(k):

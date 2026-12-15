@@ -96,6 +96,36 @@ def feedback(rows, *, entry=False):
     return dict(result)
 
 
+def cut_widths(rows):
+    """Last solved AT masks by (entry to last cut, last cut to join end).
+
+    The tail may have constrained an old species read. Ask the surviving
+    boundary node, not the original unfiltered parent, for its entry ages.
+    """
+    result = defaultdict(int)
+    ages = {}
+    pending = [(n,0,n.bits) for n in rows.values()]
+    visited = defaultdict(int)
+    while pending:
+        n,width,bits = pending.pop()
+        bits &= ~visited[n,width]
+        if not bits:
+            continue
+        visited[n,width] |= bits
+        if n.boundary is not None:
+            if n not in ages:
+                ages[n] = read_offsets(n,(),include_entry=True)
+            for (y,),mask in ages[n].items():
+                if bits & mask:
+                    result[y,width] |= bits & mask
+        elif not n.edges:
+            raise ValueError('missing observation cut')
+        else:
+            for e in n.edges:
+                pending.append((e.parent,width+e.width,(bits & e.mask)>>e.width))
+    return dict(result)
+
+
 def read_offsets(node, births, *, include_entry=False):
     """Joint d=A-B on the SAME path; optionally prepend the entry age Y."""
     entry = object()

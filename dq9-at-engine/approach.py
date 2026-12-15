@@ -10,6 +10,7 @@ from pickup_timer import MAX_STEP_MS, quiet_window
 from player.approach import Path, Walk
 from run import union
 from shrine import numbers
+from walk_proof import WalkProof
 
 
 @dataclass
@@ -38,7 +39,7 @@ class Seed:
 
 
 class Approach:
-    def __init__(self, session, motion, entries, profiles):
+    def __init__(self, session, motion, entries, profiles, atlas=None):
         self.session = session
         self.cfg = session.config['clocked']
         if any(k in session.config for k in ('tail','pickup','phase_seconds','spacing')) or session.events:
@@ -48,6 +49,15 @@ class Approach:
         if 'timer' in spec and 'phases' in spec:
             raise ValueError('do not mix pickup timer bounds and sweep phases')
         self.window = quiet_window(profiles,spec['timer']) if 'timer' in spec else None
+        self.walk_proof = None
+        self.handoff = None
+        self.exterior_pts = None
+        if 'walk_proof' in self.cfg:
+            if atlas is None or 'timer' not in spec:
+                raise ValueError('walk proof requires the matching atlas and external pickup timer')
+            if session.config.get('gaps') or 'to_shrine' in session.config or self.cfg.get('gap_scan_ms'):
+                raise ValueError('walk proof replaces gap and arrival totals')
+            self.walk_proof = WalkProof(atlas,self.cfg['walk_proof'])
         self.remaining_calls = None
         if self.window and 'max_calls' in spec['timer']:
             minimum = (self.window.start_ms[0]+MAX_STEP_MS-1)//MAX_STEP_MS
@@ -108,12 +118,17 @@ class Approach:
             return
         if (s.zone,name)!=('F05','F06'):
             raise Unresolved('unidentified_entry')
-        gap = s.config['gaps'].get(s.zone+'>'+name)
-        if not gap:
+        gap = s.config.get('gaps',{}).get(s.zone+'>'+name)
+        if not self.walk_proof and not gap:
             raise Unresolved('unknown_transition')
-        # Consume pending active updates before cutting the field. The gap is
-        # from the END of this run, not from the last new enemy sighting.
+        # End of the modeled source ticks, including any old actors still
+        # moving AFTER contact. No field generation is added for dark frames.
         self.solve([])
+        if self.walk_proof:
+            self.handoff = self.walk_proof.inspect(s.zone,((l.walk,l.rows) for l in self.lanes))
+            gap = self.handoff['after_tail_draws']
+            if gap is None:
+                raise Unresolved(self.handoff['status'])
         seeds = defaultdict(lambda:defaultdict(int))
         elapsed = 0
         for lane in self.lanes:
@@ -164,7 +179,9 @@ class Approach:
             if not 0<=phase<2 or ms>=1000:
                 raise ValueError('phase or pre-run clock outside empty-prefix model')
             path = Path(phase,seed.rule,ms,k,seed.bias,residual)
-            walk = Walk(self.motion,self.entries[name],self.model.nodes,path,c['profiles'][k],s.config['tod'])
+            box = self.walk_proof.edges[name]['exit_box_q12'] if self.walk_proof else None
+            walk = Walk(self.motion,self.entries[name],self.model.nodes,path,c['profiles'][k],s.config['tod'],
+                        exit_box=box)
             root = roots.setdefault(seed.bits,Support(seed.bits))
             self.lanes.append(Lane(walk,replace(seed.sweep),{Field(clock=max(0,ms)):root},
                                    seed.sources,seed.bits))
@@ -285,7 +302,11 @@ class Approach:
             used = max(l.sweep.elapsed_upper_ms for l in self.lanes)
             pickup = dict(status='excluded',**asdict(self.window),elapsed_upper_ms=used,
                           remaining_ms=self.window.safe_for_ms-used)
-        return dict(status='conditional',count=s.bits.bit_count(),pickup=pickup,
+        bridge = {}
+        if self.handoff:
+            widths = sorted({d for lane in self.lanes for _,_,d in lane.sources})
+            bridge['walk_entry'] = dict(self.handoff,supported_draws=widths)
+        return dict(status='conditional',count=s.bits.bit_count(),pickup=pickup,**bridge,
                     witnesses=[self.witness(a,sightings) for a in extrema],
                     current=list(numbers(s.bits)) if s.bits.bit_count()<=32 else None,
                     paths=len(self.lanes),branches=sum(len(lane.rows) for lane in self.lanes),
@@ -301,6 +322,8 @@ class Approach:
     def observe(self, name, now, marker, objects, relative_box):
         s = self.session
         if name not in ('F05','F06'):
+            if name=='D04' and s.zone=='F06' and self.exterior_pts is None:
+                self.exterior_pts = now
             if name=='dark':
                 self.cues.clear()
                 self.overflow = False
@@ -310,6 +333,8 @@ class Approach:
                 while self.cues and self.cues[0][1] is None:
                     self.cues.popleft()
             return None
+        if self.walk_proof and self.exterior_pts is not None:
+            raise Unresolved('unexpected_field_reentry')
         if s.started is None:
             s.started = now
         if s.zone!=name:

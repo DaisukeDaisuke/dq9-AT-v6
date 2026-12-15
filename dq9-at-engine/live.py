@@ -10,6 +10,7 @@ import cv2
 import numpy as np
 
 from monster_match import load_matcher, frames, parser
+from map_load import Atlas
 from vision.titles import Titles, load_font
 from vision.rom_match import RomMatcher
 from player.node_domains import Q
@@ -220,7 +221,7 @@ def ordered_steps(steps, events, start, end):
 
 class Online:
     """Finite diagnostic hypotheses, not guaranteed coverage of the true AT."""
-    def __init__(self, maps, config, rules=None, events=(), *, motion=None, entries=None, profiles=None):
+    def __init__(self, maps, config, rules=None, events=(), *, motion=None, entries=None, profiles=None, atlas=None):
         self.events = events
         self.rules = rules or {}
         self.maps = maps
@@ -243,7 +244,7 @@ class Online:
         if 'clocked' in config:
             if motion is None or not entries or profiles is None:
                 raise ValueError('clocked scenario requires ROM motion, transfers and pickup profiles')
-            self.clocked = Approach(self,motion,entries,profiles)
+            self.clocked = Approach(self,motion,entries,profiles,atlas)
 
     def enter(self, name, now):
         if name == self.zone:
@@ -393,12 +394,24 @@ def arrival(session, plans):
     report = dict(observation_pts=session.last, previous_count=session.bits.bit_count())
     if session.blocked or session.unmatched or session.zone != 'F06' or not session.parents:
         return dict(report,status='unresolved_observations')
-    if 'to_shrine' not in session.config:
-        return dict(report,status='unknown_entry_consumption')
-    draws = entry_draws(session.config['to_shrine'])
-    if session.bits.bit_length()+max(draws) > len(session.tape.raw):
-        return dict(report,status='draw_budget')
-    entry = union(session.bits << d for d in draws)
+    clocked = getattr(session,'clocked',None)
+    if clocked and clocked.walk_proof:
+        report['certified'] = False
+        try:
+            proof,entry = clocked.walk_proof.arrival(clocked)
+        except Unresolved as exc:
+            return dict(report,status=str(exc))
+        report['first_shrine'] = proof
+        if entry is None:
+            return dict(report,status=proof['status'])
+        report['entry_values'] = list(numbers(entry)) if entry.bit_count()<=32 else None
+    else:
+        if 'to_shrine' not in session.config:
+            return dict(report,status='unknown_entry_consumption')
+        draws = entry_draws(session.config['to_shrine'])
+        if session.bits.bit_length()+max(draws) > len(session.tape.raw):
+            return dict(report,status='draw_budget')
+        entry = union(session.bits << d for d in draws)
     report['entry_count'] = entry.bit_count()
     if not plans:
         return dict(report,status='no_control_domain')
@@ -411,8 +424,11 @@ def arrival(session, plans):
         trials.append(dict(name=name,**{k:v for k,v in trial.items() if k!='births'}))
     common = [t for t in trials if t['common']]
     best = min((t['worst_ms'] for t in common),default=None)
-    return dict(report,status='conditional' if common else 'no_common_first_birth',
-                trials=trials,fastest=[t['name'] for t in common if t['worst_ms']==best])
+    status = 'conditional' if common else 'no_common_first_birth'
+    if not common and any(not t['misses'] and (t['pending'] or t['unsupported']) for t in trials):
+        status = 'unresolved_first_birth'
+    return dict(report,status=status,trials=trials,
+                fastest=[t['name'] for t in common if t['worst_ms']==best])
 
 
 def encounter_species(maps):
@@ -435,12 +451,26 @@ def stream(args):
             attach_timer(config,args.pickup_timer)
         events = pickup_schedule(args.rom,config['pickup']) if 'pickup' in config else ()
         extra = {}
+        if getattr(args,'walk_proof',None):
+            if 'clocked' not in config or 'walk_proof' in config['clocked']:
+                raise ValueError('--walk-proof requires a clocked scenario without embedded proof')
+            config['clocked']['walk_proof'] = json.loads(args.walk_proof.read_text(encoding='utf-8'))
+            config.pop('gaps',None)  # explicitly replace the diagnostic total widths
         if 'clocked' in config:
             spring = config['clocked']['sweep']['spring']
             extra = dict(motion=Motion(assets),entries=approach_entries(args.rom,assets),
                          profiles=ordinary_profiles(args.rom,spring))
+            evidence = config.get('evidence',{})
+            if 'walk_proof' in config['clocked'] or evidence.get('load_source')=='atlas':
+                atlas = Atlas()
+                atlas.check_rom(args.rom.read_bytes())
+                if evidence.get('load_source')=='atlas' and evidence.get('rom_sha1')!=atlas.sha1:
+                    raise ValueError('entry floor and atlas ROM mismatch')
+                extra['atlas'] = atlas
         session = Online(maps,config,load_behaviours(args.rom),events,**extra)
         if 'warp_search' in config:
+            if session.clocked and session.clocked.walk_proof and 'blocked_updates' not in config['warp_search']:
+                raise ValueError('walk proof needs an explicit hall input gate')
             plans = list(warp_traces(args.rom,config['warp_search']))
     configurations = Configurations() if isinstance(matcher,RomMatcher) else None
     tracks = Tracks(.50 if configurations else .24)
@@ -492,10 +522,11 @@ if __name__ == '__main__':
     p.add_argument('--rom',required=True,type=Path)
     p.add_argument('--scenario',type=Path,help='conditional AT experiment; otherwise observations only')
     p.add_argument('--pickup-timer',type=Path,help='external pickup time bounds for a clocked scenario')
+    p.add_argument('--walk-proof',type=Path,help='replace clocked gap hypotheses with JPN walk/load conditions')
     p.add_argument('--hz',type=float,default=15.)
     args = p.parse_args()
-    if args.pickup_timer and not args.scenario:
-        p.error('--pickup-timer requires --scenario')
+    if (args.pickup_timer or args.walk_proof) and not args.scenario:
+        p.error('--pickup-timer and --walk-proof require --scenario')
     if not 0 < args.hz <= 240:
         p.error('invalid sample frequency')
     for record in stream(args):
