@@ -27,17 +27,70 @@ def callers(arm9):
     targets = {'0x02003c30':'rand','0x02031ea8':'scaled_roll'}
     for file in sorted(arm9.rglob('relocs.txt')):
         module = file.parent.name if file.parent != arm9 else 'arm9'
+        functions = None
         with file.open() as f:
             for line in f:
                 m = re.match(r'from:(0x\w+) kind:arm_call to:(0x\w+) module:main\b',line)
                 if not m or m[2] not in targets:
                     continue
-                lr = int(m[1],16)+4
-                result[targets[m[2]]].append(dict(module=module,lr=f'0x{lr:08x}',
-                                                 role=ROLES.get(lr,'other')))
+                if functions is None:
+                    symbols = file.with_name('symbols.txt').read_text()
+                    functions = [(int(base,16),int(size,16),name) for name,size,base in re.findall(
+                        r'^(\S+) kind:function\(arm,size=(0x\w+)\) addr:(0x\w+)',symbols,re.M)]
+                pc = int(m[1],16)
+                owner, = [name for base,size,name in functions if base<=pc<base+size]
+                lr = pc+4
+                role = ROLES.get(lr,'other') if module=='arm9' else 'other'
+                result[targets[m[2]]].append(dict(module=module,lr=f'0x{lr:08x}',role=role,
+                                                 bl=m[1],function=owner))
     if [len(result[k]) for k in ('rand','scaled_roll')] != [79,12]:
         raise ValueError('expected JPN ARM9 config and overlays')
     return result
+
+
+def load_sites(lr):
+    """LR chain starts at rand's return address. Wrapper calls count only once."""
+    sites = {c['role']:c['lr'] for c in lr['rand'] if c['module']=='arm9'}
+    container, = [c['lr'] for c in lr['scaled_roll'] if c['role']=='container']
+    return dict(container=sites['scaled_roll']+'/'+container,npc_timer=sites['npc_timer'],
+                npc_sprite=sites['npc_sprite'],marker=sites['marker'])
+
+
+def load_paths(arm9, sites):
+    """Verify each direct ARM call from the JPN load task to rand, outermost first."""
+    targets = {}
+    limits = {}
+    for folder in (arm9,arm9/'overlays/ov017'):
+        relocs = (folder/'relocs.txt').read_text()
+        for pc,target in re.findall(r'^from:(0x\w+) kind:arm_call to:(0x\w+) module:(?:main|overlay\(17\))',relocs,re.M):
+            targets[int(pc,16)+4] = int(target,16)
+        symbols = (folder/'symbols.txt').read_text()
+        for size,base in re.findall(r'kind:function\(arm,size=(0x\w+)\) addr:(0x\w+)',symbols):
+            limits[int(base,16)] = int(base,16)+int(size,16)
+    npc = [0x0219fbc8,0x021a3a4c,0x021a3924]
+    prefixes = dict(container=[0x0219f80c,0x0207cca4],marker=[0x0219fbf8],
+                    npc_timer=npc+[0x0203d66c],npc_sprite=npc+[0x0203d8c8])
+    paths = {}
+    for role,chain in sites.items():
+        lrs = prefixes[role]+[int(address,16) for address in reversed(chain.split('/'))]
+        function = 0x0219ee70
+        for lr in lrs:
+            if not function<=lr-4<limits[function]:
+                raise ValueError(f'{role}: {lr:#x} outside {function:#x}')
+            function = targets[lr]
+        if function!=0x02003c30:
+            raise ValueError(f'{role}: not an AT draw')
+        paths[role] = [f'0x{lr:08x}' for lr in lrs]
+    return paths
+
+
+def load_lr_bounds(load, sites):
+    # Keep zero rows: absent costs must be distinguishable from unaudited sites.
+    timers, sprites = zip(*load.npc_sprite_pairs)
+    return {sites['container']:[load.containers]*2,
+            sites['npc_timer']:[min(timers),max(timers)],
+            sites['npc_sprite']:[min(sprites),max(sprites)],
+            sites['marker']:list(load.markers)}
 
 
 def walk_costs(lr):
@@ -60,13 +113,16 @@ def walk_costs(lr):
 def build(rom, arm9):
     db = MapLoads(rom)
     lr = callers(arm9)
+    sites = load_sites(lr)
     counts = Counter()
     for row in db.maps.values():
         if 'unresolved' in row:
             draws = None
             counts[row['unresolved']] += 1
         else:
-            draws = db.load(row['key']).draws
+            load = db.load(row['key'])
+            draws = load.draws
+            row['load_lr_bounds'] = load_lr_bounds(load,sites)
             counts['fixed' if len(draws)==1 else 'conditional'] += 1
         row['load_draws'] = draws
         row['fixed_draws'] = draws[0] if draws and len(draws)==1 else None
@@ -82,7 +138,8 @@ def build(rom, arm9):
     return dict(schema=1, rom_sha1=db.sha1, rng='0x02003c30',
                 scope='Normal successful load components only; conditional sets are outer bounds. '
                       'Exclude prior field, actions, overlapping movement, pickup sweeps and events.',
-                counts=dict(counts), callers=lr, walk_costs=walk_costs(lr),
+                counts=dict(counts), callers=lr, load_lr_chains=sites,
+                load_task_lr_paths=load_paths(arm9,sites), walk_costs=walk_costs(lr),
                 walk_edges=db.walk_edges, zoom=db.zoom,
                 first_shrine=dict(conditions=first, **db.route(first)), maps=db.maps)
 

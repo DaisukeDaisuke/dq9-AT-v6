@@ -62,6 +62,36 @@ class MapLoadTests(unittest.TestCase):
         self.assertEqual(db.zoom_load(3,uncollected=True).draws,[3,4,5,6,7])
         self.assertEqual(db.load('F06',uncollected=True).draws,list(range(4,12)))
 
+    def test_precompiled_lr_bounds(self):
+        catalog = json.loads(CATALOG.read_text())
+        sites = catalog['load_lr_chains']
+        self.assertEqual(sites['container'],'0x02031eb4/0x0207cfec')
+        self.assertEqual(catalog['load_task_lr_paths']['marker'],['0x0219fbf8','0x0208fbd8'])
+        for role,path in catalog['load_task_lr_paths'].items():
+            self.assertEqual(path[-1],sites[role].split('/')[0])
+        for group in catalog['callers'].values():
+            for c in group:
+                self.assertEqual(int(c['lr'],16),int(c['bl'],16)+4)
+                self.assertTrue(c['function'])
+        west = catalog['maps']['20006']
+        self.assertEqual(west['marker_area_uncollected_bounds'],
+                         {'15':[[2,5]],'16':[[1,3]],'17':[[1,3]]})
+        self.assertEqual(west['load_lr_bounds'],{k:([0,11] if k=='0x0208fbd8' else [0,0])
+                                                 for k in sites.values()})
+        for row in catalog['maps'].values():
+            if 'unresolved' in row:
+                self.assertNotIn('load_lr_bounds',row)
+                continue
+            by_lr = row['load_lr_bounds']
+            self.assertEqual(set(by_lr),set(sites.values()))
+            lo,hi = row['load_bounds']
+            self.assertLessEqual(sum(a for a,b in by_lr.values()),lo)
+            self.assertGreaterEqual(sum(b for a,b in by_lr.values()),hi)
+            if 'marker_area_uncollected_bounds' in row:
+                areas = row['marker_area_uncollected_bounds'].values()
+                for g,profile in enumerate(row['markers']):
+                    self.assertEqual([sum(p[g if len(p)>1 else 0][i] for p in areas) for i in (0,1)],profile)
+
     def test_walk_edges_are_not_total_costs(self):
         db = Atlas()
         self.assertEqual(db.maps['20005']['uncollected_load_bounds'],[3,7])

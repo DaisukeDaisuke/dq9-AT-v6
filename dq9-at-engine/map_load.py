@@ -335,12 +335,19 @@ class MapLoads(Atlas):
                 areas = [a for op,a in script(items[key+'flditem.bin']) if op==102]
                 if any(v[0]>=98 or v[2]!=1 for v in areas):
                     raise ValueError('unhandled field item area')
-                bounds = []
-                for g in range(8):
-                    profiles = [v[5:8] if v[4]==8 else bias[v[4]][3*g:3*g+3] for v in areas]
-                    bounds.append([sum(p[i] for p in profiles) for i in (1,2)])
+                # 0208f168: one 02003c30 (LR 0208fbd8) per active marker bit.
+                # Sum in the same spring group, not independent per-area maxima.
+                per_area = {}
+                for v in areas:
+                    profiles = [v[5:8] if v[4]==8 else bias[v[4]][3*g:3*g+3] for g in range(8)]
+                    per_area[str(v[0])] = [list(p[1:3]) for p in profiles]
+                if len(per_area)!=len(areas):
+                    raise ValueError('duplicate field item area')
+                bounds = [[sum(p[g][i] for p in per_area.values()) for i in (0,1)] for g in range(8)]
                 if any(hi for lo,hi in bounds):
                     row['markers'] = bounds
+                    row['marker_area_uncollected_bounds'] = {
+                        k:v[:1] if all(b==v[0] for b in v) else v for k,v in per_area.items()}
         if len(self.zones)!=len(zones) or len(self.maps)!=len(zones):
             raise ValueError('duplicate map identifier')
         from reaction import read_behaviours
