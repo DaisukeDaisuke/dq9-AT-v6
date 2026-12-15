@@ -58,6 +58,30 @@ class MapLoadTests(unittest.TestCase):
         self.assertEqual(db.zoom_load(3,uncollected=True).draws,[3,4,5,6,7])
         self.assertEqual(db.load('F06',uncollected=True).draws,list(range(4,12)))
 
+    def test_shared_placement_conditions(self):
+        db = Atlas()
+        self.assertEqual(db.load('C04M05').draws,[5])  # later span covers removal
+        self.assertEqual(db.load('X05M05').draws,[20])  # IDs 120 and 133 swap
+        self.assertEqual(db.load(7402).draws,list(range(25,31)))
+        row = db.maps['7402']
+        row['npc'] = {
+            '1':dict(sprite=True,rules=[dict(present=True,night=True)]),
+            '2':dict(sprite=True,rules=[dict(present=True,night=False)]),
+            '3':dict(sprite=False,rules=[dict(present=True,flags={'1':True})]),
+            '4':dict(sprite=False,rules=[dict(present=True,flags={'1':False})]),
+        }
+        self.assertEqual(db.load(7402).draws,[4])  # container + one sprite + one 3D
+
+    def test_exact_triples_are_not_packed_scores(self):
+        db = Atlas()
+        db.maps['7402']['npc'] = {
+            '1':dict(sprite=True,rules=[dict(present=True,span=[4032,4032])]),
+            '2':dict(sprite=False,rules=[dict(present=True,story=[4,3,2])]),
+        }
+        self.assertEqual(db.load(7402,[4,2,12]).draws,[3])
+        self.assertEqual(db.load(7402,[4,3,2]).draws,[4])
+        self.assertEqual(db.load(7402).draws,[1,3,4])
+
     def test_first_shrine_and_reentry(self):
         db = Atlas()
         steps = json.loads((CATALOG.parents[1]/'examples/shrine-loads.json').read_text())

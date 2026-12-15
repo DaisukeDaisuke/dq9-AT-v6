@@ -4,8 +4,8 @@
 
 |分類|件数|読み方|
 |---|---:|---|
-|固定|231|`fixed_draws` が整数。0もある。通常の初期化成分のみ|
-|条件付き|293|`fixed_draws` はnull。`load_draws` は進行・フラグ・現在個数等を指定しない外側集合。`npc` と `markers` を使って絞る|
+|固定|233|`fixed_draws` が整数。0もある。通常の初期化成分のみ|
+|条件付き|291|`fixed_draws` はnull。`load_draws` は進行・フラグ・現在個数等を指定しない外側集合。`npc` と `markers` を使って絞る|
 |戦闘用の地図|182|kind 4。戦闘をフィールド進入と同一視しない。`load_draws:null`|
 |自動生成ダンジョン|165|kind 6。フロア・地図情報に依存する別経路。`load_draws:null`|
 
@@ -21,7 +21,7 @@ print(m.zoom_load(3, uncollected=True).draws)  # ベクセリア→F05: 3..7
 print(m.zoom_load(4, story=[7,2,1], night=False, spring=5, uncollected=True).draws)  # 14..17
 ```
 
-- `containers` は非空rankの登録数。`npc` はROMの命令順をIDごとの在否に縮約。`rules` は上から順に適用し `present` で上書きする。`story` は完全一致、`span` は章×1000+段階×10+小段階の閉区間。条件不明なら適用と非適用を残すので、同じ進行では両立しない組まで含む場合がある。1定義に本体1、`sprite:true` ならさらに1。宿（R01〜R04）では通常定義から除外される1〜63番を、来客状態が不明なので `guest:true` で0/1/2の外側集合にする。`02064d48,02098268,02064e88` 参照。R05の別名ごとの容器も別々に集計。
+- `containers` は非空rankの登録数。`npc` はROMの命令順をIDごとの在否に縮約。`rules` は上から順に適用し `present` で上書きする。`story` は完全一致、`span` は章×1000+段階×10+小段階の閉区間。[73章の更新](73-shared-placement.md)以後、進行・昼夜・フラグは同一ロード内で共有。未知のクエスト条件には適用と非適用を残す。1定義に本体1、`sprite:true` ならさらに1。宿（R01〜R04）では通常定義から除外される1〜63番を、来客状態が不明なので `guest:true` で0/1/2の外側集合にする。`02064d48,02098268,02064e88` 参照。R05の別名ごとの容器も別々に集計。
 - `markers` は泉群0〜7順の `[初回充填済み・未採取なら最低,最大]`。未指定時の下端は0。特殊なR01M07は `izmitm.bin` の98,99に対し各8ビット以下。`mode` と進行条件は70章を参照。通常読込の成功を前提とする。
 - `Script.cpp:93–186,242–253` は実引数のみ書き換え、戻り値で実行を中断しない。短い命令17は `0206d4e0:39` で何もしない。短い命令5では既存パラメータ領域を保持し、数値のToIntを適用。すべての短い行を一般の除去命令としない。
 - `callers` はJPN v4 `config/jpn/arm9` のmainと全overlayの `arm_call` 再配置を列挙したもの。**0x02003c30へ直接79箇所、0x02031ea8へ12箇所**。LRはBL番地+4。前者でLR=0x02031eb4なら、後者を見て容器0x0207cfecとgroup・種族等を分離。`other` は未分類であり0消費ではない。間接呼出し全網羅の証明ではない。自動生成の例は `Grotto/Main/GenerateObjectPosition.cpp` → `ChooseTileFeaturePosition/Orientation`。

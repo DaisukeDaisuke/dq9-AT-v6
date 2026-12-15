@@ -64,13 +64,14 @@ def windows(root):
         raise ValueError('partial zone load')
 
 
-def audit(root, rom, *, inactive_quests=False):
+def audit(root, rom, *, inactive_quests=False, hide_progress=False):
     db = MapLoads(rom)
     keys = {v:k for k,v in db.zones.items()}
     draws,index = tape(root)
     for start,end,npc,markers in windows(root):
         key = keys[start['zone']]
-        load = db.load(key,npc['story'],npc['tod']==0,mode='normal' if markers else 'no_markers',
+        story, night = (None,None) if hide_progress else (npc['story'],npc['tod']==0)
+        load = db.load(key,story,night,mode='normal' if markers else 'no_markers',
                        inactive_quests=inactive_quests)
         before,after = index[start['at']],index[end['at']]
         counts = Counter(draws[before:after])
@@ -107,11 +108,13 @@ if __name__ == '__main__':
     p.add_argument('rom', type=Path)
     p.add_argument('root', type=Path, help='output directory of v5_zones --replay')
     p.add_argument('--inactive-quests',action='store_true',help='additional conditional comparison')
+    p.add_argument('--hide-progress',action='store_true',help='withhold story and day/night from load prediction')
     args = p.parse_args()
-    rows = list(audit(args.root,args.rom,inactive_quests=args.inactive_quests))
+    rows = list(audit(args.root,args.rom,inactive_quests=args.inactive_quests,hide_progress=args.hide_progress))
     if not rows:
         raise ValueError('no zone loads')
-    summary = dict(inactive_quests=args.inactive_quests, windows=len(rows), keys=len({r['key'] for r in rows}),
+    summary = dict(inactive_quests=args.inactive_quests, hide_progress=args.hide_progress,
+                   windows=len(rows), keys=len({r['key'] for r in rows}),
                    components=[sum(r['observed'][i] for r in rows) for i in range(4)],
                    fit=sum(r['fits'] for r in rows), single=sum(len(r['load_draws'])==1 for r in rows),
                    other=sum(bool(r['other']) for r in rows), **hall(args.root))

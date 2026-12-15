@@ -7,6 +7,7 @@ import argparse
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
 import hashlib
+from itertools import product
 import json
 from pathlib import Path
 
@@ -97,25 +98,34 @@ def placement_rules(rows, zone):
     return rules
 
 
-def membership(rules, story, night, flags, inactive_quests):
-    """Project the placement list to (necessary, possible) membership."""
+def validate_conditions(story, night, flags, inactive_quests):
     if story is not None and (len(story)!=3 or any(type(x) is not int or not 0<=x<=255 for x in story)):
         raise ValueError('expected chapter, step, substep')
     if (night is not None and type(night) is not bool) or type(inactive_quests) is not bool:
         raise ValueError('expected boolean day/night and quest assumptions')
     if any(not isinstance(k,str) or not k.isdecimal() or type(v) is not bool for k,v in flags.items()):
         raise ValueError('expected decimal flag keys and boolean values')
+
+
+def membership(rules, story, night, flags, inactive_quests):
+    """Project the placement list to (necessary, possible) membership."""
+    validate_conditions(story,night,flags,inactive_quests)
+    score = progress(story) if story is not None else None
+    return _membership(rules,story,score,night,flags,inactive_quests)
+
+
+def _membership(rules, story, score, night, flags, inactive_quests):
     required, possible = set(), set()
     for npc, changes in rules.items():
         for c in changes:
             if night is not None and c.get('night',night) != night:
                 continue
             uncertain = night is None and 'night' in c
-            if story is None:
+            if score is None:
                 uncertain |= 'story' in c or 'span' in c
             elif 'story' in c and tuple(c['story']) != tuple(story):
                 continue
-            elif 'span' in c and not c['span'][0] <= progress(story) <= c['span'][1]:
+            elif 'span' in c and not c['span'][0] <= score <= c['span'][1]:
                 continue
             if 'quest' in c:
                 if inactive_quests and c['quest'][1] != -1:
@@ -147,6 +157,38 @@ def npc_draws(sprites, required, possible, guest_slots=()):
             added = {(n+1,s+sprites[npc]) for n,s in totals}
             totals = added if npc in required else totals | added
     return tuple(sorted(totals))
+
+
+def placement_pairs(npcs, story, night, flags, inactive_quests):
+    """Union totals, not individual NPCs, across shared load conditions."""
+    validate_conditions(story,night,flags,inactive_quests)
+    rules = {i:v['rules'] for i,v in npcs.items()}
+    sprites = {i:v['sprite'] for i,v in npcs.items()}
+    guests = {i for i,v in npcs.items() if v.get('guest')}
+    changes = [c for seq in rules.values() for c in seq]
+    if story is None:
+        # Exact triples and packed range predicates are different: two
+        # distinct triples can have the same score. () matches no exact row.
+        cuts = {0}
+        stories = set()
+        for c in changes:
+            if 'span' in c:
+                lo,hi = c['span']
+                cuts.update((lo,hi+1))
+            if 'story' in c:
+                stories.add((tuple(c['story']),progress(c['story'])))
+        stories.update(((),score) for score in cuts)
+    else:
+        stories = [(story,progress(story))]
+    nights = (False,True) if night is None and any('night' in c for c in changes) else (night,)
+    missing = sorted({k for c in changes for k in c.get('flags',{})} - flags.keys())
+    pairs = set()
+    for bits in product((False,True),repeat=len(missing)):
+        state = {**flags, **dict(zip(missing,bits))}
+        for (triple,score),dark in product(stories,nights):
+            ids = _membership(rules,triple,score,dark,state,inactive_quests)
+            pairs.update(npc_draws(sprites,*ids,guests))
+    return tuple(sorted(pairs))
 
 
 @dataclass(frozen=True)
@@ -183,10 +225,7 @@ class Atlas:
         if spring is not None and (type(spring) is not int or spring not in range(8)):
             raise ValueError('invalid spring group')
         npcs = row.get('npc',{})
-        ids = membership({i:v['rules'] for i,v in npcs.items()},story,night,
-                         {} if flags is None else flags,inactive_quests)
-        pairs = npc_draws({i:v['sprite'] for i,v in npcs.items()},*ids,
-                          {i for i,v in npcs.items() if v.get('guest')})
+        pairs = placement_pairs(npcs,story,night,{} if flags is None else flags,inactive_quests)
         markers = (0,0)
         if mode == 'normal' and 'markers' in row:
             bounds = row['markers'] if spring is None else [row['markers'][spring]]
