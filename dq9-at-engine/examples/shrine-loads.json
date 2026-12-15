@@ -1,0 +1,6 @@
+[
+  {"key":"D04",    "story":[4,3,1], "night":false},
+  {"key":"D04M01", "story":[4,3,1], "night":false, "flags":{"65625":false,"65626":false}},
+  {"key":"D04M01", "story":[4,3,2], "night":false, "flags":{"65625":false,"65626":false}, "mode":"npc_only"},
+  {"key":"D04M02", "story":[4,3,2], "night":false, "flags":{"65625":false,"65626":false}}
+]

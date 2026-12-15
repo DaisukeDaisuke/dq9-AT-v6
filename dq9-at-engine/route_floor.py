@@ -9,30 +9,10 @@ from functools import lru_cache
 import json
 from pathlib import Path
 
+from map_load import containers
 from pickup_timer import attach_timer
 from rta_birth_relation import birth_guards, read_groups
 from shrine import Tape
-
-
-def containers(files, key):
-    """Draws only conditional on normal successful loading and registration."""
-    from rom.rom_assets import script
-    counts = {}
-    for table in ('randTBox.bin','randTTT.bin'):
-        rows = list(script(files[table]))
-        capacity, = [v[0] for op,v in rows if op==106]
-        ranks = [(v[0]>>26)&31 for op,v in rows if op==105]
-        if len(ranks)>capacity:
-            raise ValueError('distribution capacity')
-        counts[table] = Counter(ranks)
-    total = 0
-    for op,v in script(files[key+'.bin']):
-        if op==103:
-            kind = v[1]>>4 & 7
-            if kind in (1,2,3,4):
-                table = 'randTBox.bin' if kind==4 else 'randTTT.bin'
-                total += counts[table][v[0]&65535]>0
-    return total
 
 
 def unordered(start, masks, reverse=False):
