@@ -1,6 +1,7 @@
 """Generate the portable entry AT catalog from the JPN ROM and v4 ARM relocs."""
 import argparse
 from collections import Counter
+from itertools import product
 import json
 from pathlib import Path
 import re
@@ -56,8 +57,23 @@ def load_sites(lr):
                 npc_sprite=sites['npc_sprite'],marker=sites['marker'])
 
 
+# Alternative control-flow paths share the same draw counter, not extra draws.
+PATH_ALIASES = {'container_ttt':'container', 'npc_sprite_type4':'npc_sprite'}
+
+
+def direct_paths(functions, targets, limits):
+    """Enumerate every BL between each adjacent pair, not just one witness."""
+    choices = []
+    for src,dst in zip(functions,functions[1:]):
+        lrs = sorted(lr for lr,target in targets.items() if target==dst and src<=lr-4<limits[src])
+        if not lrs:
+            raise ValueError(f'missing ARM call {src:#x} -> {dst:#x}')
+        choices.append(lrs)
+    return product(*choices)
+
+
 def load_paths(arm9, sites):
-    """Verify each direct ARM call from the JPN load task to rand, outermost first."""
+    """Resolve the four JPN initialization call chains, outermost LR first."""
     targets = {}
     limits = {}
     for folder in (arm9,arm9/'overlays/ov017'):
@@ -67,20 +83,27 @@ def load_paths(arm9, sites):
         symbols = (folder/'symbols.txt').read_text()
         for size,base in re.findall(r'kind:function\(arm,size=(0x\w+)\) addr:(0x\w+)',symbols):
             limits[int(base,16)] = int(base,16)+int(size,16)
-    npc = [0x0219fbc8,0x021a3a4c,0x021a3924]
-    prefixes = dict(container=[0x0219f80c,0x0207cca4],marker=[0x0219fbf8],
-                    npc_timer=npc+[0x0203d66c],npc_sprite=npc+[0x0203d8c8])
+    # Function entries (JPN), not the USA addresses embedded in symbol names.
+    npc = [0x021a3a1c,0x021a3690,0x0203d560]
+    routes = dict(container=[0x0207cb6c,0x0207cfc4,0x02031ea8],marker=[0x0208fa7c],
+                  npc_timer=npc+[0x020409bc],npc_sprite=npc+[0x0203cccc])
     paths = {}
     for role,chain in sites.items():
-        lrs = prefixes[role]+[int(address,16) for address in reversed(chain.split('/'))]
-        function = 0x0219ee70
-        for lr in lrs:
-            if not function<=lr-4<limits[function]:
-                raise ValueError(f'{role}: {lr:#x} outside {function:#x}')
-            function = targets[lr]
-        if function!=0x02003c30:
-            raise ValueError(f'{role}: not an AT draw')
-        paths[role] = [f'0x{lr:08x}' for lr in lrs]
+        suffix = tuple(int(address,16) for address in reversed(chain.split('/')))
+        functions = [0x0219ee70,*routes[role],0x02003c30]
+        for lrs in direct_paths(functions,targets,limits):
+            if lrs[-len(suffix):]!=suffix:
+                raise ValueError(f'{role}: unexpected rand LR chain {lrs}')
+            name = role
+            if role=='npc_sprite' and lrs[-2]==0x0203d8c8:
+                name = 'npc_sprite_type4'
+            elif role=='container' and lrs[-3]==0x0207cd68:
+                name = 'container_ttt'
+            if name in paths:
+                raise ValueError(f'{role}: unclassified alternative path {lrs}')
+            paths[name] = [f'0x{lr:08x}' for lr in lrs]
+    if set(paths)!=sites.keys() | PATH_ALIASES.keys():
+        raise ValueError('missing JPN load path')
     return paths
 
 
@@ -139,7 +162,8 @@ def build(rom, arm9):
                 scope='Normal successful load components only; conditional sets are outer bounds. '
                       'Exclude prior field, actions, overlapping movement, pickup sweeps and events.',
                 counts=dict(counts), callers=lr, load_lr_chains=sites,
-                load_task_lr_paths=load_paths(arm9,sites), walk_costs=walk_costs(lr),
+                load_task_lr_paths=load_paths(arm9,sites), load_task_lr_aliases=PATH_ALIASES,
+                walk_costs=walk_costs(lr),
                 walk_edges=db.walk_edges, zoom=db.zoom,
                 first_shrine=dict(conditions=first, **db.route(first)), maps=db.maps)
 

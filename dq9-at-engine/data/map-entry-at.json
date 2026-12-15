@@ -665,6 +665,12 @@
       "0x0207cfec",
       "0x02031eb4"
     ],
+    "container_ttt": [
+      "0x0219f80c",
+      "0x0207cd68",
+      "0x0207cfec",
+      "0x02031eb4"
+    ],
     "npc_timer": [
       "0x0219fbc8",
       "0x021a3a4c",
@@ -672,17 +678,28 @@
       "0x0203d66c",
       "0x020409d0"
     ],
-    "npc_sprite": [
+    "npc_sprite_type4": [
       "0x0219fbc8",
       "0x021a3a4c",
       "0x021a3924",
       "0x0203d8c8",
       "0x0203ccf0"
     ],
+    "npc_sprite": [
+      "0x0219fbc8",
+      "0x021a3a4c",
+      "0x021a3924",
+      "0x0203db4c",
+      "0x0203ccf0"
+    ],
     "marker": [
       "0x0219fbf8",
       "0x0208fbd8"
     ]
+  },
+  "load_task_lr_aliases": {
+    "container_ttt": "container",
+    "npc_sprite_type4": "npc_sprite"
   },
   "walk_costs": {
     "scope": "Ordinary solo walk, one active field. No events or other callers. Task gates apply at the point of the test, not from the first dark frame.",

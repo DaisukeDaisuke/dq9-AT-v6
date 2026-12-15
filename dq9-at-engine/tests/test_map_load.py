@@ -66,9 +66,19 @@ class MapLoadTests(unittest.TestCase):
         catalog = json.loads(CATALOG.read_text())
         sites = catalog['load_lr_chains']
         self.assertEqual(sites['container'],'0x02031eb4/0x0207cfec')
-        self.assertEqual(catalog['load_task_lr_paths']['marker'],['0x0219fbf8','0x0208fbd8'])
-        for role,path in catalog['load_task_lr_paths'].items():
-            self.assertEqual(path[-1],sites[role].split('/')[0])
+        paths = catalog['load_task_lr_paths']
+        aliases = catalog['load_task_lr_aliases']
+        self.assertEqual(aliases,{'npc_sprite_type4':'npc_sprite','container_ttt':'container'})
+        self.assertEqual(set(paths),set(sites)|set(aliases))
+        self.assertEqual(paths['marker'],['0x0219fbf8','0x0208fbd8'])
+        npc = ['0x0219fbc8','0x021a3a4c','0x021a3924']
+        self.assertEqual(paths['npc_sprite'],npc+['0x0203db4c','0x0203ccf0'])
+        self.assertEqual(paths['npc_sprite_type4'],npc+['0x0203d8c8','0x0203ccf0'])
+        self.assertEqual(paths['container'][1],'0x0207cca4')
+        self.assertEqual(paths['container_ttt'][1],'0x0207cd68')
+        for name,path in paths.items():
+            suffix = sites[aliases.get(name,name)].split('/')
+            self.assertEqual(path[-len(suffix):],suffix[::-1])
         for group in catalog['callers'].values():
             for c in group:
                 self.assertEqual(int(c['lr'],16),int(c['bl'],16)+4)
@@ -91,6 +101,17 @@ class MapLoadTests(unittest.TestCase):
                 areas = row['marker_area_uncollected_bounds'].values()
                 for g,profile in enumerate(row['markers']):
                     self.assertEqual([sum(p[g if len(p)>1 else 0][i] for p in areas) for i in (0,1)],profile)
+
+    def test_all_sibling_calls_in_function_range(self):
+        from validation.build_map_atlas import direct_paths
+        # A BL at the final instruction has an LR just past the function.
+        targets = {0x100:0x300,0x104:0x300,0x110:0x300,0x114:0x300,
+                   0x108:0x400,0x304:0x500}
+        limits = {0x100:0x110,0x300:0x320}
+        paths = direct_paths([0x100,0x300,0x500],targets,limits)
+        self.assertEqual(list(paths),[(0x104,0x304),(0x110,0x304)])
+        with self.assertRaises(ValueError):
+            direct_paths([0x100,0x300,0x600],targets,limits)
 
     def test_walk_edges_are_not_total_costs(self):
         db = Atlas()
