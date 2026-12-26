@@ -43,7 +43,7 @@ def samples(video, end):
     return list(zip(pts[:len(images)], images, strict=True))  # showinfo can see one extra frame
 
 
-def measure(rom, frames, end):
+def measure(rom, frames, end, *, prefix=False):
     maps = MapLoads(rom)
     titles = Titles(load_font(rom), {r['key']: r['name'] for r in maps.maps.values()})
     matches = [titles.read(band, right_edge=RIGHT_EDGE) for _, band in frames]
@@ -63,6 +63,8 @@ def measure(rom, frames, end):
         number, label, count, reason = line.split(maxsplit=3)
         i = int(number)
         if i >= len(frames) or frames[i][0] >= end:
+            if prefix:
+                break
             raise ValueError(f'missing review sample {i}')
         pts, _ = frames[i]
         if i <= last:

@@ -3,13 +3,14 @@
 No input log, monster labels, seed, AT, or camera state. Frames are 30 Hz
 capture indices relative to the cut, not game updates or elapsed true ms.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 import subprocess
 
 import cv2 as cv
 import numpy as np
 
+from field import Unresolved
 from live import Route
 from player.approach import direction
 from player.movement import TAU
@@ -66,6 +67,22 @@ class Sample:
     old: int | None
     marker: tuple
     spots: list
+
+
+def movement_samples(samples, short_touch):
+    """Use only a contiguous short gesture immediately preceding the long ray.
+
+    Retain the original anchor so comparisons end on the same video frame.
+    """
+    head = next((i for i, r in enumerate(samples) if r.angle is not None), None)
+    if head is None or any(r.spots for r in samples[:head]):
+        raise Unresolved('missing_first_ray')
+    begin = head
+    if short_touch:
+        while begin and samples[begin-1].old is not None:
+            begin -= 1
+    prefix = [replace(r, angle=r.old) for r in samples[begin:head]]
+    return prefix + samples[head:], samples[head].f
 
 
 def measure(reader, frames, db, lut):

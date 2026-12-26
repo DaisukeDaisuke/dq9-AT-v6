@@ -14,7 +14,7 @@ from player.movement import Motion, State, TAU, q
 from reaction import load_behaviours
 from relative_field import Relative, clock_cells, empty, export, joint_reads, project
 from run import resources
-from .first_walk import DEV, Survey, decode
+from .first_walk import DEV, Survey, decode, movement_samples
 from .micro import FREE, Walk, observations
 
 
@@ -74,12 +74,10 @@ def diagnose(model, previous, walks, ticks, options):
 
 
 def run_field(model, samples, assets, name, entry, args):
-    head = next((i for i, r in enumerate(samples) if r.angle is not None), None)
-    if head is None or any(r.spots for r in samples[:head]):
-        raise Unresolved('missing_first_ray')
-    samples = samples[head:]
+    samples, anchor = movement_samples(samples, args.short_touch)
     diagnostics = directions(model, samples, assets, name, entry)
     length = args.west_length if name == 'F06' and args.west_length is not None else args.length
+    length += anchor-samples[0].f
     if len(samples) <= length:
         raise Unresolved('end_outside_passage')
     dpad = assets.dpad[2 if name == 'F05' else 0]
@@ -162,6 +160,7 @@ def main():
     p.add_argument('--delta', type=int, nargs='+', default=[33], help='conditional repeating ms pattern')
     p.add_argument('--tod', type=int, choices=(0, 1), default=1, help='0 night, 1 non-night')
     p.add_argument('--no-monsters', action='store_true')
+    p.add_argument('--short-touch', action='store_true')
     p.add_argument('--save-dag', action='store_true')
     p.add_argument('--budget', type=int, default=4096)
     args = p.parse_args()
