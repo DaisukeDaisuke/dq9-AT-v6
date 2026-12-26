@@ -6,6 +6,7 @@ import time
 
 import cv2 as cv
 
+from .binding import Binding
 from .confirm import Confirm
 from .observer import Observer, dictionary
 from .palettes import read_colours, tables
@@ -34,6 +35,18 @@ def passages(folder):
             if len(part) != 6*length:
                 raise ValueError(f'Short window: {tag}{zone}')
             yield tag+zone, zone, part
+
+
+def bound_rows(path, tag):
+    """Replay the causal link check on unmodified V2 output, without annotations."""
+    length = PASSES[tag[0]][3 if tag.endswith('E') else 5]
+    bind = Binding()
+    with (path/(tag+'.jsonl')).open() as stream:
+        for f, line in zip(range(0, 6*length, 3), stream, strict=True):
+            row = json.loads(line)
+            if row['f'] != f:
+                raise ValueError(f'Unexpected frame number: {tag}, expected {f}')
+            yield bind.step(row)
 
 
 def main():

@@ -27,6 +27,20 @@ The `confirm` rule in `confirm.py` was designed after looking at A–H. Use them
 
 Compare V1 `use` / `keep` vs nonempty V2 `confirm` at f=15,75,135,... per window (2s step). Same independent manual marking protocol as A–H; record rectangles before looking at the predictions. Also review the union of the triggered fragments (first emission per version per local id), count unsupported fragments, and check whether the visible species is included on initial and later proposals. Compare false positives, recall, and allowed species-draw values over all eligible groups vs abstaining. Counts are not independent births. Keep and report contradictory observations. No use of later frames in a given output.
 
+### Reproduce the second pass and post-hoc checks
+
+See [results and assumptions](../../docs/40-prism-revisit.md). Use the same `DIR`, with dev and revisit clips, and the `OUT/revisit` JSONL files from the command above. `--sheet` is optional, and writes local review images there. Do not commit video crops.
+
+```
+python -B -m validation.prism.review OUT/revisit --sheet DIR
+python -B -m validation.prism.review OUT/revisit --review ENC_JSON --verbose
+python -B -m validation.prism.separation ROM ENC_JSON DIR
+python -B -m validation.prism.draw OUT/revisit ENC_JSON
+python -B -m unittest validation.prism.test_binding
+```
+
+`review` scores V1, V2 and a post-hoc `bound` variant. `revisit.bound_rows` replays only the saved per-frame predictions/counts in order. Key a proposed link by **(window, local id, segment start)**. Empty `bound` is abstention. `separation` is a single-frame counterfactual per table. `draw` uses a real pair of proposals but a synthetic numbered tape and hypothetical histories; it is not a video-to-AT solver.
+
 ## Locked comparison before inspecting test lower screens
 
 * Dev: previously viewed 4 pairs (the 56-frame survey is not a test). Extract palettes from the ROM. The pooled colour histogram uses unlabelled frames including terrain, enemies and UI, not negative labels. No image alignment. Parameters and explicit cues for pink, dark and violet chosen after examining dev footage. Holdout: `run.HOLD` A–H, non-overlapping with dev, selected by upper-screen title samples only. For test, omit the entire corresponding recording when computing the reference histogram. Not a completely unseen capture setup. Compare the same rule without the luminance detail gate as a control, no retuning.

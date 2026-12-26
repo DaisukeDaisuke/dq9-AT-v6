@@ -6,9 +6,9 @@ from pathlib import Path
 import cv2 as cv
 import numpy as np
 
-from .audit import load, match, ranges
+from .audit import match, ranges
 from .palettes import GROUPS, tables
-from .revisit import PASSES, passages
+from .revisit import PASSES, bound_rows, passages
 
 TAGS = [k+z for k in PASSES for z in 'EW']
 
@@ -27,7 +27,7 @@ def refs():
 
 def tracks(path, tag):
     hist = defaultdict(list)
-    for row in load(path, tag):
+    for row in bound_rows(path, tag):
         for s in row['spots']:
             hist[s['id']].append((row['f'], s))
     for key, tr in hist.items():
@@ -60,7 +60,7 @@ def sampled(path, mode, verbose=False):
     by_class = defaultdict(Counter)
     for tag in TAGS:
         local = Counter()
-        for row in load(path, tag):
+        for row in bound_rows(path, tag):
             f = row['f']
             if f % 60 != 15:
                 continue
@@ -119,6 +119,7 @@ def fragments(path, db, mode, verbose=False):
                 labels[tag, key] = sid
     totals = Counter()
     delays = []
+    informative_delays = []
     for tag in TAGS:
         selected = []
         for k, tr, before, after in tracks(path, tag):
@@ -126,10 +127,12 @@ def fragments(path, db, mode, verbose=False):
             # Two visible ID switches in the crop audit; score the actual image,
             # not what the tracking algorithm assumes about its local id.
             switch = {('PE', 6): 228, ('RE', 3): 234}.get((tag, k), float('inf'))
-            chosen = before if mode == 'keep' else after
+            chosen = before if mode == 'keep' else [(j, s) for j, s in after if s[mode]]
             totals['reviewed'] += 1
             if not chosen:
                 totals['withheld_visible' if initial > 0 else 'withheld_other'] += 1
+                if initial > 0:
+                    totals['values_with_abstention'] += 32768
                 continue
             f, spot = chosen[0]
             ids = spot[mode]
@@ -143,7 +146,21 @@ def fragments(path, db, mode, verbose=False):
             totals['exact'] += ids == [ref]
             bad = [(j, s[mode]) for j, s in chosen if (initial if j < switch else 78) not in s[mode]]
             totals['conflict_any'] += bool(bad)
-            totals['union_values'] += union_size(db, tag[1], ids)
+            width = union_size(db, tag[1], ids)
+            totals['union_values'] += width
+            totals['values_with_abstention'] += width
+            totals['all_raw'] += width == 32768
+            totals['outputs'] += len(chosen)
+            totals['conflicting_outputs'] += len(bad)
+            if mode == 'bound':
+                # Only count refinements in the initial segment, never re-label its first frame.
+                for j, s in chosen:
+                    if s['segment'] != f or not set(s[mode]) < set(ids):
+                        continue
+                    totals['later_subset'] += 1
+                    if width == 32768 and union_size(db, tag[1], s[mode]) < width:
+                        informative_delays.append((j-f)/30)
+                    break
             delays.append((f-tr[0][0])/30)
             if verbose and bad:
                 print('conflict', tag, k, ref, bad[:3])
@@ -153,6 +170,9 @@ def fragments(path, db, mode, verbose=False):
         raise ValueError(labels)
     print(mode, 'first per fragment', dict(totals), 'delay in clip seconds min/median/max',
           np.percentile(delays, [0, 50, 100]))
+    if informative_delays:
+        print('full to informative', len(informative_delays), 'additional seconds min/median/max',
+              np.percentile(informative_delays, [0, 50, 100]))
     return totals
 
 
@@ -166,7 +186,7 @@ def main():
     if args.sheet:
         sheet(args.out, args.sheet)
         return
-    for mode in ('keep', 'confirm'):
+    for mode in ('keep', 'confirm', 'bound'):
         sampled(args.out, mode, args.verbose)
         if args.review:
             fragments(args.out, tables(args.review), mode, args.verbose)

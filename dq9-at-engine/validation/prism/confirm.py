@@ -24,6 +24,11 @@ def pigments(b, g, r):
 
 def support(b, g, r):
     n = {k: int(m.sum()) for k, m in pigments(b, g, r).items()}
+    return supported_ids(n), n
+
+
+def supported_ids(n):
+    """The same V2 test, also usable on saved per-frame counts."""
     checks = {
         10: n['purple'] >= 24,
         22: n['cyan'] >= 10 or (n['blue'] >= 45 and n['dark'] < 10),
@@ -33,7 +38,7 @@ def support(b, g, r):
         147: n['red'] < 20 and ((n['brown'] >= 65 and n['dark'] >= 16)
                                or (n['brown'] >= 95 and n['green'] >= 25 and n['blue'] >= 18)),
     }
-    return {k for k, yes in checks.items() if yes}, n
+    return {k for k, yes in checks.items() if yes}
 
 
 class Confirm:
