@@ -1,0 +1,29 @@
+# PRISM: field colour probe (JPN, independent experiment)
+
+Goal: generate spatial, time-stamped *sets* of species for chapter 40, not birth IDs. No map, rendering, neural weights, savestate, v6 solver output or absolute AT. The only V3 input is `enc.json` 1.0.1. The caller supplies the field (E or W) here. A separate title observation chose clips. Do not infer their actual entry tick from these cuts.
+
+Run from `dq9-at-engine`, with Python 3.12, NumPy 2.5.5, opencv-python-headless 5.1.0.95 and ffmpeg. `DIR` and `OUT` should be outside git. Input videos are local user files; no download. For each row use the supplied original 1920×1080 MP4, with the lower screen at upper right. `DIR/blind` must exist. No need to decode the test set for calibration.
+
+```
+ffmpeg -loglevel error -threads 2 -ss START -i VIDEO -t LENGTH -an -vf 'crop=960:720:960:0,scale=256:192:flags=area,fps=30' -pix_fmt bgr24 -f rawvideo DIR/NAME.bin
+```
+
+|key|video id|start `east-KEY` (17s)|start `KEY` (22s)|blind files `blind/KEY-START` (start:length in s)|
+|---|---|---:|---:|---|
+|SaCQ|SaCQBpX6PDA|5320|5337|5000:38|
+|Qi6|Qi6UnPUTap8|5871|5888|5545:36, 6818:58|
+|D-uw|D-uw5B9n3_8|9027|9044|8756:42, 9658:24|
+|xFM|_xFMGe-sMAA|5152|5169|4797:36|
+
+```
+python -B -m validation.prism.run ROM ENC_JSON DIR OUT/dev
+python -B -m validation.prism.run ROM ENC_JSON DIR OUT/test --hold --leave-run-out
+python -B -m validation.prism.run ROM ENC_JSON DIR OUT/rgb --hold --leave-run-out --no-edges
+```
+
+## Locked comparison before inspecting test lower screens
+
+* Dev: previously viewed 4 pairs (the 56-frame survey is not a test). Extract palettes from the ROM. The pooled colour histogram uses unlabelled frames including terrain, enemies and UI, not negative labels. No image alignment. Parameters and explicit cues for pink, dark and violet chosen after examining dev footage. Holdout: `run.HOLD` A–H, non-overlapping with dev, selected by upper-screen title samples only. For test, omit the entire corresponding recording when computing the reference histogram. Not a completely unseen capture setup. Compare the same rule without the luminance detail gate as a control, no retuning.
+* Input samples at local frame f=0,3,6,... of 30 Hz. `use` = ≥4 associated detections within the last 0.7s including now, non-abstaining. `top` = palette vote maximum; `raw` = labels ≥70% of max; `keep` = including confusion rules. Empty means abstain. The instrument is causal for supplied clips. No filling past `use` flags from later detections. A fragment is not necessarily a new monster. Links are proposals only; absence of a link cannot rule out an earlier birth.
+* Label the unmarked test images before displaying any detection overlay or outputs, at f=15,45,... (1 Hz) per clip. Point and approximate half-widths on each recognisable visible monster, note ambiguous partials without using the detector as truth. One-to-one image-plane match within the marked rectangle expanded by 4 px, no species in matching. Report raw spot and `use` counts, label inclusion, incorrect labels, unmatched outputs, and evidence on frames with no annotations. This is a sampled test: also review a sheet of each fragment's first `use` and nearby frames, separately from the sampled test. No claims about unseen or instantly missed monsters. `signs` are candidates for a drawn !, not bodies.
+* Report per-fragment first usable sets, not one draw per frame. Compare full table, top, raw and keep on the same matched observations. For each eligible table compatible with the visible reference species, compute the allowed fraction of **raw values of the species draw** using the table weights. Do not choose the favourable group using these labels, do not multiply independent marginal fractions or claim an AT reduction. Publication of an overlay candidate is not proof that it should hard-prune the solver.
