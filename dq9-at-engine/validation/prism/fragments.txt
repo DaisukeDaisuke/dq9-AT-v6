@@ -1,0 +1,10 @@
+# Selection-conditioned manual review of test outputs only. id:visual species, 0=not supported by visible enemy.
+# Local id != birth, e.g. E/6 and E/7 are split fragments. No overlay predictions in review tiles.
+A 2:0 3:22 4:147 5:0 7:51 8:10 9:147 10:22
+B 1:0 2:22 3:10 5:22 7:22 8:22
+C 1:0 2:0 4:78 5:147 6:78 7:147 8:22 9:51 10:22
+D 1:0 2:51 3:10 5:22 6:10 7:22 8:78 9:78
+E 1:22 2:22 4:78 5:78 6:22 7:22
+F 1:10 2:147 4:147 5:88 6:88 7:10
+G 1:0 3:0
+H 1:0
