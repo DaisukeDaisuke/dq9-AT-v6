@@ -217,13 +217,17 @@ class Model:
             raise Unresolved('draw_budget')
         return bits << d
 
+    def restrict_draw(self, bits, guard, age=0):
+        """Require the read at current cursor minus age; consuming is separate."""
+        return bits & (guard << age)
+
     def choices(self, bits, options, fallback):
         if not fallback:
             yield options[0],bits
             return
         shifted = self.shift(bits,1)
         for j,n in enumerate(options):
-            support = shifted & self.tape.mask(modulus=len(options),residue=j)
+            support = self.restrict_draw(shifted, self.tape.mask(modulus=len(options),residue=j))
             if support:
                 yield n,support
 
@@ -254,7 +258,7 @@ class Model:
                 yield replace(f,y=y),selected
                 continue
             for g,guard in groups:
-                chosen = self.shift(selected,1) & guard
+                chosen = self.restrict_draw(self.shift(selected,1), guard)
                 if not chosen:
                     continue
                 if clock < 1000*g['delay']:
@@ -284,7 +288,7 @@ class Model:
         for sp,weight in self.by_id[a.group]['entries']:
             if not weight or a.seen not in (0,sp):
                 continue
-            support = bits & (self.species[a.group,sp] << (y-a.b))
+            support = self.restrict_draw(bits, self.species[a.group,sp], y-a.b)
             if support:
                 if sp not in self.rules:
                     raise Unresolved('missing_behaviour')
@@ -326,7 +330,7 @@ class Model:
         for state,cost,parity in rule.reactions(self.high,f.ms-a.since):
             support = self.shift(bits,cost)
             if parity is not None:
-                support &= self.tape.mask(modulus=2,residue=parity)
+                support = self.restrict_draw(support, self.tape.mask(modulus=2,residue=parity))
             if not support:
                 continue
             if state == 10:
@@ -446,7 +450,8 @@ class Model:
                 x,_,z = sub(a.pos,xyz)
                 if not (x0-reach<=x<=x1+reach and z0-reach<=z<=z1+reach):
                     continue
-                valid = support if geometry_only else support & (self.species.get((a.group,s.species),0) << (f.y-a.b))
+                valid = support if geometry_only else self.restrict_draw(
+                    support, self.species.get((a.group,s.species),0), f.y-a.b)
                 if valid:
                     tracks = a.tracks if s.track in a.tracks else a.tracks+(s.track,)
                     actor = replace(a,seen=s.species,tracks=tracks)
