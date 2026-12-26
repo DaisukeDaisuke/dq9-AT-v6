@@ -21,6 +21,12 @@ python -B -m validation.prism.run ROM ENC_JSON DIR OUT/test --hold --leave-run-o
 python -B -m validation.prism.run ROM ENC_JSON DIR OUT/rgb --hold --leave-run-out --no-edges
 ```
 
+## Second pass: protocol before opening the new bottom-screen samples
+
+The `confirm` rule in `confirm.py` was designed after looking at A–H. Use them for development only from here on. No change to the first detector. For each of 10 further passes selected only by title (see `revisit.PASSES`), decode `DIR/revisit/KEY-START.bin` with START as given and LENGTH=54. Run `python -B -m validation.prism.revisit ROM ENC_JSON DIR OUT/revisit`. Frequency calibration still uses the other 3 videos' original dev pairs only. It is a test on new intervals, not on unseen players. Fixed cues are intended for 10/22/51/78/88/147; no independent colour trigger for 145/256. The 3-of-7 rule tests repeated colour **support in addition to** the score ranking, rather than extrapolating from lack of colour. Empty `confirm` means withhold the species, NOT no monster. It does not require V1 `use`.
+
+Compare V1 `use` / `keep` vs nonempty V2 `confirm` at f=15,75,135,... per window (2s step). Same independent manual marking protocol as A–H; record rectangles before looking at the predictions. Also review the union of the triggered fragments (first emission per version per local id), count unsupported fragments, and check whether the visible species is included on initial and later proposals. Compare false positives, recall, and allowed species-draw values over all eligible groups vs abstaining. Counts are not independent births. Keep and report contradictory observations. No use of later frames in a given output.
+
 ## Locked comparison before inspecting test lower screens
 
 * Dev: previously viewed 4 pairs (the 56-frame survey is not a test). Extract palettes from the ROM. The pooled colour histogram uses unlabelled frames including terrain, enemies and UI, not negative labels. No image alignment. Parameters and explicit cues for pink, dark and violet chosen after examining dev footage. Holdout: `run.HOLD` A–H, non-overlapping with dev, selected by upper-screen title samples only. For test, omit the entire corresponding recording when computing the reference histogram. Not a completely unseen capture setup. Compare the same rule without the luminance detail gate as a control, no retuning.
