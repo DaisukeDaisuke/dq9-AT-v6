@@ -24,7 +24,7 @@ from shrine import Tape, numbers
 from .first_relative import marker_error, start
 from .first_walk import DEV, Survey, decode
 from .route_video import RIGHT_EDGE
-from .seeded_passage import RUNS, SEEDS, solve
+from .seeded_passage import RUNS, SEEDS, birth_support, solve
 
 
 KEY = 'SaCQ'
@@ -160,6 +160,8 @@ def main():
     for name in ('rom', 'enc', 'videos', 'dev', 'out'):
         p.add_argument(name, type=Path)
     p.add_argument('--fade', type=int, choices=range(9), default=8)
+    p.add_argument('--review-wing', action='store_true',
+                   help='add the manually reviewed, partly occluded wing at f1215')
     args = p.parse_args()
     cv.setNumThreads(1)
     video, = args.videos.glob('*'+KEY+'*.mp4')
@@ -169,15 +171,21 @@ def main():
     transitions, fields = survey.read(KEY, decode(args.videos, KEY))
     if [k for k, f in transitions] != ['M03', 'F05', 'F06', 'D04']:
         raise Unresolved('unexpected_passage')
+    if args.review_wing:
+        sample, = (row for row in fields['F06'] if row.f == 1215)
+        # Centre of the visible blue patch, not a ground anchor or node ID.
+        sample.spots.append(dict(id=88, segment=1215, x=15, y=55, bound=[88]))
     atlas = MapLoads(args.rom)
     loads = atlas.route(json.loads(LOADS.read_text()))
     maps = resources(args.rom, [20005, 20006, 7402])
     rules = load_behaviours(args.rom)
     route, points = markers(video, survey.reader)
-    links = []
+    links, support = [], {}
 
-    def tail(*params):
-        return west_exit(*params, fields['F06'], survey.assets, args.fade)
+    def tail(model, rows, walks, cut, box):
+        if args.review_wing:
+            support[margin] = birth_support(rows, range(1, 9))
+        return west_exit(model, rows, walks, cut, box, fields['F06'], survey.assets, args.fade)
 
     for margin in (48, 64, 80):
         opts = argparse.Namespace(lower=605, width=20000, west_end=540, bias=(-64, 0, 64),
@@ -198,6 +206,9 @@ def main():
     report = dict(video=RUNS[KEY], start=START, route=route, cuts=CUTS, dpad=DPAD, end=END,
                   marker_error=error, fade=args.fade, loads=loads, links=links,
                   ticks=[t.xyz for t in ticks], trials=trials, certified=False)
+    if args.review_wing:
+        report['review_wing'] = True
+        report['west_birth_support'] = support
     args.out.parent.mkdir(exist_ok=True, parents=True)
     args.out.write_text(json.dumps(report, separators=(',', ':'))+'\n')
     print(route, error, len(trials), 'joint forecasts')
