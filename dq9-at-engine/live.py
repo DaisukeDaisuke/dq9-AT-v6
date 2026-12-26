@@ -64,11 +64,11 @@ class Route:
                 img = cv2.copyMakeBorder(img,dy,dy,dx,dx,cv2.BORDER_CONSTANT,value=(75,154,202))
             self.maps[name] = img
 
-    def locate(self, top, bottom):
+    def locate(self, top, bottom, *, right_edge=None):
         self.title = None
         if max(top.max(), bottom.max()) < 24:
             return 'dark', None
-        self.title = self.titles.read(top)
+        self.title = self.titles.read(top, right_edge=right_edge)
         if not self.title:
             return None, None
         keys = self.title['keys']

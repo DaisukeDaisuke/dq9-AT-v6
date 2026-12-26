@@ -18,6 +18,7 @@ import numpy as np
 
 from field import Pose, Tick, Unresolved, holds
 from field_slide import Slide
+from live import Route
 from micro_slide import MicroSlide, Observation, Segment, by_lane, interpretations
 from player.approach import direction, route
 from player.movement import Motion, State, TAU, q
@@ -27,6 +28,8 @@ from rom.rom_assets import Assets
 from rta_node_input import register
 from run import resources, union
 from shrine import Tape, numbers
+from vision.titles import load_font
+from .route_video import RIGHT_EDGE
 from .binding import Binding
 from .confirm import Confirm
 from .observer import Observer, dictionary
@@ -137,7 +140,7 @@ def report(dag, previous, timings, obs):
     return decision
 
 
-def solve(model, entry, cfg, reference, frames, observer, bits, args):
+def solve(model, entry, cfg, reference, frames, observer, bits, args, reader):
     tic = time.perf_counter()
     confirm, bind = Confirm(), Binding()
     x, height, z = entry['xyz']
@@ -152,8 +155,15 @@ def solve(model, entry, cfg, reference, frames, observer, bits, args):
     reports, tracks = [], {}
     failure = None
     first = None
+    field_evidence = None
     for f, image in enumerate(frames, -15):
         bottom = image[:, 256:]
+        if field_evidence is None and f >= 0 and f % 5 == 0:
+            key, _ = reader.locate(image[:, :256], bottom, right_edge=RIGHT_EDGE)
+            if key == 'F06':
+                field_evidence = dict(f=f, map=key, **reader.title)
+            elif key not in (None, 'dark'):
+                raise Unresolved(f'unexpected_map_{key}_at_{f}')
         obs = ()
         if f >= 0 and f % 3 == 0:
             row = bind.step(confirm.step(bottom, observer.step(f, bottom)))
@@ -173,6 +183,8 @@ def solve(model, entry, cfg, reference, frames, observer, bits, args):
             pending[bias].append(walk.step(model, f, angle, bias, marker, cfg, args.marker_px))
         if not obs and f != args.end:
             continue
+        if field_evidence is None:
+            raise Unresolved('F06_not_confirmed_by_cut')
         old = dag.bits
         segments = {}
         for lane in dag.rows:
@@ -201,7 +213,8 @@ def solve(model, entry, cfg, reference, frames, observer, bits, args):
         retrospective.append(dict(f=dag.times[i], distinct_A=union(supported.values()).bit_count(),
                                   lanes=len(supported), distinct_poses=len(poses),
                                   poses_q12=sorted(poses)))
-    return dict(first_touch=first, decision=dag.decision(), cuts=reports, failure_probe=failure,
+    return dict(first_touch=first, field_evidence=field_evidence,
+                decision=dag.decision(), cuts=reports, failure_probe=failure,
                 links=[dict(track=i, prism_id=k, segment=f) for (k, f), i in tracks.items()],
                 supported_at_end=retrospective, current_bits=hex(dag.bits),
                 entry_by_lane=[(lane, hex(mask)) for lane, mask in by_lane(history[0]).items()],
@@ -270,8 +283,8 @@ def main():
     assets = Assets(args.rom)
     entry = route(args.rom, assets)['F06']
     cfg = assets.configs['F06']
-    reference = assets.images[cfg['image']][:, :, ::-1].copy()
-    reference[reference[:, :, 1] == 0] = (75, 154, 202)
+    reader = Route(assets, load_font(args.rom))
+    reference = reader.maps['F06']
     nodes, groups = resources(args.rom, [20006])[20006]
     for g in groups:
         if db[g['id']] != tuple(s for s, w in g['entries'] for _ in range(w)):
@@ -289,7 +302,7 @@ def main():
             bits = entry_domain(args.lo, args.hi, prior)
             model = Slide(tape, nodes, groups, rules, motion=Motion(assets))
             frames = screens(args.videos, tag, args.end)
-            result = solve(model, entry, cfg, reference, frames, obs, bits, args)
+            result = solve(model, entry, cfg, reference, frames, obs, bits, args, reader)
         except Unresolved as exc:
             result = dict(decision=dict(status='UNRESOLVED', certified=False, reason=str(exc)))
         result.update(tag=tag, entry=entry, options=vars(args), conditional=True,

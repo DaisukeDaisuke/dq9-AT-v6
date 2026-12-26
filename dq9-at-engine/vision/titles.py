@@ -44,16 +44,25 @@ class Titles:
                 self.templates[name] = cv2.GaussianBlur(mask,(3,3),.55), []
             self.templates[name][1].append(key)
 
-    def scores(self, top):
+    def scores(self, top, *, right_edge=None):
         band = cv2.cvtColor(top[:18],cv2.COLOR_BGR2GRAY).astype(np.float32)
         for name,(template,keys) in self.templates.items():
-            result = cv2.matchTemplate(band,template,cv2.TM_CCOEFF_NORMED)
+            # Search by the right edge of the text, not a fixed left crop:
+            # the longer region name may contain the entire town name.
+            start, stop = 0, band.shape[1]
+            if right_edge is not None:
+                start = max(0, right_edge[0]-template.shape[1])
+                stop = min(stop, right_edge[1])
+            if stop-start < template.shape[1]:
+                continue
+            result = cv2.matchTemplate(band[:,start:stop],template,cv2.TM_CCOEFF_NORMED)
             _,score,_,(x,y) = cv2.minMaxLoc(result)
+            x += start
             if score >= .78 and band[y:y+10,x:x+template.shape[1]].std() >= 14:
                 yield score,name,keys,x,y
 
-    def read(self, top):
-        ranked = sorted(self.scores(top),reverse=True)
+    def read(self, top, *, right_edge=None):
+        ranked = sorted(self.scores(top, right_edge=right_edge),reverse=True)
         if not ranked:
             return None
         # A city name can be embedded in a region, or a floor can extend
