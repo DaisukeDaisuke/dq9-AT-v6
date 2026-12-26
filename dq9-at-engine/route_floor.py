@@ -64,7 +64,7 @@ def episode_load(episode, atlas):
     return min(atlas.load(episode['zone']).draws)
 
 
-def analyze(rom,data,loads=False,*,atlas=None):
+def analyze(rom,data,loads=False,*,atlas=None,tape_cap=0):
     from rom.rom_assets import nitro, narc, script
     lo,hi = data['initial']
     if not 0<=lo<=hi<=3000 or not data['origin']:
@@ -79,7 +79,7 @@ def analyze(rom,data,loads=False,*,atlas=None):
         atlas.check_rom(b)
     treasure = dict(narc(b[slice(*fs['data/scenario/treasure.nsarc'])])) if loads else {}
     # Padding only to read beyond an initial AT of 3000, not a later upper bound.
-    tape = Tape(data['seed'],hi+1024)
+    tape = Tape(data['seed'],max(hi+1024, tape_cap))
 
     @lru_cache(None)
     def mask(zone,species):

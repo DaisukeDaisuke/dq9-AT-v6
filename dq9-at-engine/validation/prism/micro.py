@@ -209,14 +209,44 @@ def solve(model, entry, cfg, reference, frames, observer, bits, args):
                 stats=dict(model.stats), solver_s=round(time.perf_counter()-tic, 3))
 
 
+def entry_domain(lo, hi, route=None):
+    """Intersect a diagnostic absolute window with the floor BEFORE creating lanes."""
+    lower = max(lo, route['lower']) if route is not None else lo
+    if lower > hi:
+        raise Unresolved('window_below_route_floor')
+    return ((1 << (hi-lower+1))-1) << lower
+
+
+def route_prior(args, tag):
+    from route_floor import analyze
+
+    data = json.loads(args.route_ledger.read_text(encoding='utf-8'))
+    run, start, _, _, west, _ = PASSES[tag]
+    video, = args.videos.glob('*'+run+'*.mp4')
+    # Same convention as examples/route-evidence.json. Never carry a bound
+    # from a different recording, even if it happens to share the seed.
+    video_id = video.stem.rsplit('[', 1)[-1].removesuffix(']')
+    seed = data['seed']
+    if data['origin'] != video_id+'-new-game' or args.seed != (int(seed, 0) if isinstance(seed, str) else seed):
+        raise ValueError('route origin or seed does not match the passage')
+    if not (0 <= data['start'] < data['end'] <= start+(6*west-15)/30):
+        raise ValueError('route evidence overlaps the F06 input')
+    if not data['episodes'] or data['episodes'][0]['zone'] != 20001:
+        raise ValueError('expected a route starting at first Wollo entry')
+    # common_gain also evaluates the latest initial cursor. Extra tape is
+    # read capacity only, not an upper bound on route consumption.
+    return analyze(args.rom, data, tape_cap=args.hi+data['initial'][1]+1024)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     for name in ('rom', 'enc', 'videos', 'dev', 'out'):
         p.add_argument(name, type=Path)
     p.add_argument('--passes', default=''.join(PASSES))
     p.add_argument('--seed', type=lambda x: int(x, 0), required=True)
-    p.add_argument('--lo', type=int, required=True)
-    p.add_argument('--hi', type=int, required=True)
+    p.add_argument('--lo', type=int, default=0)
+    p.add_argument('--hi', type=int, required=True, help='inclusive diagnostic upper endpoint, not the Wollo cap')
+    p.add_argument('--route-ledger', type=Path, help='reviewed first-Wollo to pre-passage ledger; one pass only')
     p.add_argument('--end', type=int, default=150, help='inclusive 30 Hz index from west window')
     p.add_argument('--clock', type=int, nargs='+', default=list(range(0, 1000, 100)))
     p.add_argument('--bias', type=int, nargs='+', default=[-256, 0, 256])
@@ -230,6 +260,9 @@ def main():
     args = p.parse_args()
     if not 0 <= args.lo <= args.hi or args.marker_px < 0 or args.anchor_px < 0:
         p.error('invalid AT range or projection allowances')
+    if args.route_ledger and len(args.passes) != 1:
+        p.error('--route-ledger requires one passage in --passes')
+    prior = route_prior(args, args.passes) if args.route_ledger else None
     cv.setNumThreads(1)
     args.out.mkdir(parents=True, exist_ok=True)
     db = tables(args.enc)
@@ -245,7 +278,6 @@ def main():
             raise ValueError('ROM and palette encounter tables differ')
     rules = load_behaviours(args.rom)
     tape = Tape(args.seed, args.hi+15*(args.end+16))
-    bits = ((1 << (args.hi-args.lo+1))-1) << args.lo
     cache = {}
     for tag in args.passes:
         run = PASSES[tag][0]
@@ -253,13 +285,15 @@ def main():
             keys = tuple(k for k in DEV if k != run)
             cache[run] = dictionary(pixels, train_frames(args.dev, keys))
         obs = Observer('W', db, cache[run])
-        model = Slide(tape, nodes, groups, rules, motion=Motion(assets))
-        frames = screens(args.videos, tag, args.end)
         try:
+            bits = entry_domain(args.lo, args.hi, prior)
+            model = Slide(tape, nodes, groups, rules, motion=Motion(assets))
+            frames = screens(args.videos, tag, args.end)
             result = solve(model, entry, cfg, reference, frames, obs, bits, args)
         except Unresolved as exc:
             result = dict(decision=dict(status='UNRESOLVED', certified=False, reason=str(exc)))
-        result.update(tag=tag, entry=entry, options=vars(args), conditional=True)
+        result.update(tag=tag, entry=entry, options=vars(args), conditional=True,
+                      route_floor=prior, scope='route_conditioned' if prior else 'window_only')
         (args.out/(tag+'.json')).write_text(json.dumps(result, default=str))
         print(tag, result['decision'], result.get('solver_s'), flush=True)
 

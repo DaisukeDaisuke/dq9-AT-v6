@@ -40,6 +40,22 @@ class BindingTest(unittest.TestCase):
         c, = image(75, 75, [78])
         self.assertNotEqual(a.track, c.track)
 
+    def test_prior_applies_to_entry_not_current_at(self):
+        from field import Unresolved
+        from .micro import entry_domain
+
+        # P's two illustrative witnesses have different Y. This is a boundary
+        # test, not evidence that the recording really attained this floor.
+        def surviving(lower):
+            z = entry_domain(0, 19999, {'initial': [0, 3000], 'lower': lower})
+            return [a for a, y in [(2502, 25), (11001, 44)] if z >> (a-y) & 1]
+        self.assertEqual(surviving(2477), [2502, 11001])
+        self.assertEqual(surviving(2478), [11001])
+        self.assertEqual(surviving(10957), [11001])
+        self.assertEqual(surviving(10958), [])
+        with self.assertRaises(Unresolved):
+            entry_domain(0, 4999, {'lower': 5000})
+
     def test_draw_bins(self):
         raw = np.arange(32768, dtype=np.uint16)
         for n in (1, 2, 3, 4, 9, 11, 15, 17):
