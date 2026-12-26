@@ -39,6 +39,19 @@ python "$P/control.py" --device "$DEVICE"
 - `trace.py`：全パッチの並びと各ブロックの残差加算、標本457の再推論と保存スコアの一致を検査し、`trace457.png`（上から前、後、15層目のスコア。黄A、緑B）、`features15/residual.csv`、`interventions.csv` を生成。`control.py` は全開発標本で入力だけを変える対照 `control.csv`。
 - 比較用の数値は [results/](results/) に収録。`errors.csv` は陽性だけ、`control.csv` は陰性を含み位置誤差は陽性だけ。`winner` は0始まり `18*row+col`。`residual.csv` の `A1` は1層目のAttention、`M1` はMLP、列A/Bは比較する2パッチ。層別に別々の識別器を使用し、出力は確率ではない。
 
+## 第82章：追加学習なしの見本照合と追跡
+
+[結果と限界](../../docs/82-frozen-retrieval.md)。上記 `fetch.py`、`cache.py`、`run.py` の既定15層までを実行すればよい。`score.py` の学習処理、`head*.npz`、ONNX は不要。局所ピーク・重心の関数のみ再利用。作業ディレクトリはそのまま。
+
+```bash
+python "$P/retrieve.py" --device "$DEVICE"
+python "$P/compare_refs.py" --examples
+python "$P/check_retrieval.py"
+python "$P/flow.py"
+```
+
+`retrieve.py` は `route.npz` の合成見本と録画の各パッチ間の最大内積を6種別に計算。`compare_refs.py` は通常はROM見本と背景辞書のみ、`--examples` があると参考用に手指定の録画見本を使う条件も並べる。`check_retrieval.py` で初めて評価ラベルと比較する。`flow.py` は `rom_bg4` のみ使用し、順位が交代する場面を検査。`results/retrieval.csv` と `results/flow.csv` が比較用。`double_peaks` は5180秒の位置番号をスコア順に最大2個並べたもので、IDではない。
+
 ## 付随する調査・可視化
 
 同じ作業ディレクトリで実行。比較パネルだけは Noto Sans JP の可変ウェイトフォントを `noto.ttf` として置く。`panels.py` の枠は初回確認した固定例、`show.py` は再計算した局所最大。`sheet.py` は目視用の時刻シークで、学習用のサンプリングには使わない。
