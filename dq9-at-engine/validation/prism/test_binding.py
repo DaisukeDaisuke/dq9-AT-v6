@@ -24,6 +24,22 @@ class BindingTest(unittest.TestCase):
         self.assertEqual(update(21, [10, 145], purple=30), ([10, 145], 21))
         self.assertEqual(update(24, [10], purple=30), ([10], 21))
 
+    def test_segment_to_field_observations(self):
+        from .micro import observations
+        names = {}
+        def image(f, start, ids):
+            spot = dict(id=3, segment=start, bound=ids, x=20, y=60)
+            return observations(dict(f=f, spots=[spot]), names, 32, 'first')
+
+        a, = image(60, 60, [10, 145])
+        b, = image(66, 60, [10])
+        self.assertEqual((a.track, a.species), (b.track, (10, 145)))
+        self.assertTrue(a.span)
+        self.assertFalse(b.span)
+        self.assertEqual(image(69, None, []), ())
+        c, = image(75, 75, [78])
+        self.assertNotEqual(a.track, c.track)
+
     def test_draw_bins(self):
         raw = np.arange(32768, dtype=np.uint16)
         for n in (1, 2, 3, 4, 9, 11, 15, 17):
