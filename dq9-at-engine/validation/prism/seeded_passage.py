@@ -242,13 +242,13 @@ def leg(model, samples, assets, name, entry, origin, exit_box, args):
         raise Unresolved('incomplete_exit_or_fade')
     support = birth_support(rows, track.values()) if not east and bits_of(rows).bit_count() <= 100 else None
     singleton = next((dict(f=c['f'], A=c['values'][0]) for c in cuts if c['count'] == 1), None)
-    return rows, dict(status='SUPPORTED' if rows else 'CONTRADICTION', first=first,
+    return rows, walks, dict(status='SUPPORTED' if rows else 'CONTRADICTION', first=first,
                       entry=entry, cuts=cuts, contacts=contacts, final=summary(bits_of(rows)),
                       first_singleton=singleton, unique_in_model=bits_of(rows).bit_count() == 1,
                       birth_support=support, tracks=[(i, *key) for key, i in track.items()])
 
 
-def solve(maps, atlas, rules, survey, key, fields, args):
+def solve(maps, atlas, rules, survey, key, fields, args, *, continue_west=None):
     lower = args.lower
     tape = Tape(SEEDS[RUNS[key]], lower+args.width+15*sum(map(len, fields.values()))+100)
     root = Support(((1 << args.width)-1) << lower)
@@ -260,7 +260,7 @@ def solve(maps, atlas, rules, survey, key, fields, args):
         model = Slide(tape, *maps[zone], rules, motion=motion, budget=args.budget)
         box = atlas.walk_edges[name+'>'+dest]['exit_box_q12']
         try:
-            rows, info = leg(model, fields[name], survey.assets, name, entry, root, box, args)
+            rows, walks, info = leg(model, fields[name], survey.assets, name, entry, root, box, args)
         except Unresolved as e:
             result[name] = dict(status='UNRESOLVED', reason=str(e))
             break
@@ -271,6 +271,8 @@ def solve(maps, atlas, rules, survey, key, fields, args):
             loads = atlas.load('F06', uncollected=args.uncollected).draws
             root = handoff(model, rows, loads)
             result['handoff'] = dict(loads=loads, bits=hex(root.bits), **summary(root.bits))
+        elif continue_west is not None:
+            result['exit'] = continue_west(model, rows, walks, info['cuts'][-1]['f'], box)
     return result
 
 
