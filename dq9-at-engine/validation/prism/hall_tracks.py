@@ -20,6 +20,7 @@ class Foot:
     track: int
     xy: tuple
     label: int = 0  # emitted once, at the confirmation frame
+    xywh: tuple = ()  # image-only support for the birth pulse query
 
     def box(self):
         return relative_box(dict(foot=self.xy, species=None))[1:]
@@ -55,7 +56,7 @@ def fragments(samples):
             else:
                 i = len(paths)
                 paths.append([])
-            paths[i].append((f, tuple(hit['foot']), hit['species']))
+            paths[i].append((f, tuple(hit['foot']), hit['species'], tuple(hit.get('xywh', ()))))
             active[i] = f
     events = defaultdict(list)
     for track, path in enumerate(paths, 1):
@@ -63,12 +64,12 @@ def fragments(samples):
             continue
         # A repeated position is useful even if the templates never agree.
         # A disputed identification must not erase the geometry or pick a winner.
-        known = [(f, sp) for f, _, sp in path if sp is not None]
+        known = [(f, sp) for f, _, sp, _ in path if sp is not None]
         confirmed, label = None, 0
         if len(known) >= 3 and len({sp for _, sp in known}) == 1:
             confirmed, label = known[2]
-        for f, xy, _ in path:
-            events[f].append(Foot(track, xy, label if f == confirmed else 0))
+        for f, xy, _, box in path:
+            events[f].append(Foot(track, xy, label if f == confirmed else 0, box))
     return dict(sorted(events.items()))
 
 
@@ -135,7 +136,28 @@ def node_support(model, rows):
             for track, pairs in masks.items()}
 
 
-def solve(model, initial, lanes, samples, checkpoints, start, project):
+def restrict_births(rows, windows):
+    """Filter whole states, not marginal ATs. A track's birth survives a node change."""
+    kept = {}
+    prior, matched = defaultdict(set), defaultdict(set)
+    for lane, states in rows.items():
+        for state, support in states.items():
+            births = {track: a.born for a in state.actors for track in a.tracks if track in windows}
+            for track, t in births.items():
+                prior[track].add(t)
+            if all(track in births and lo <= births[track] <= hi
+                   for track, (lo, hi) in windows.items()):
+                kept.setdefault(lane, {})[state] = support
+                for track, t in births.items():
+                    matched[track].add(t)
+    # Marginal lists for inspection only, never rejoined as a Cartesian product.
+    check = dict(windows=windows, before=bits_of(rows).bit_count(), after=bits_of(kept).bit_count(),
+                 possible={i: sorted(prior[i]) for i in windows},
+                 matched={i: sorted(matched[i]) for i in windows})
+    return kept, check
+
+
+def solve(model, initial, lanes, samples, checkpoints, start, project, *, windows=None):
     """Same entrance and trajectory proposals as the first-per-species control.
 
     Times are absolute within the clip. All cuts are retrospective: a fragment
@@ -168,6 +190,15 @@ def solve(model, initial, lanes, samples, checkpoints, start, project):
             states = {s: n for s, n in states.items() if fits(s, ticks[-1].xyz, feet)}
             if states:
                 following[lane] = states
+        if windows and following:
+            due = {p.track: windows[p.track] for p in feet if p.track in windows
+                   and report['fragments'][p.track]['first'] == f}
+            if due:
+                following, check = restrict_births(following, due)
+                report.setdefault('birth_checks', []).append(dict(f=f, **check))
+                if not following:
+                    report.update(status='CONTRADICTION', failed_at=f, failed_stage='birth_window')
+                    return report
         before = bits_of(following)
         evidence = [dict(track=s.track, observed=s.species, predicted=predictions(model, following, s.track))
                     for s in labels]

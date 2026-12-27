@@ -11,6 +11,9 @@ import numpy as np
 
 
 PLANES = ('B-G', 'B-R', 'R-G', '200-G')
+# Approximate matched filter, not a clock conversion or a bound on alpha.
+OFFSETS = np.arange(-3, 13)
+RAMP = np.clip((OFFSETS*3.3+1)/31, 0, 1)
 
 
 def envelope(frames):
@@ -24,23 +27,20 @@ def envelope(frames):
     return np.array(result)
 
 
-def scores(s, guard=True):
+def scores(s, guard=True, *, min_amplitude=60):
     w = np.lib.stride_tricks.sliding_window_view(s, 16, axis=0)
     base = w[..., :3].mean(-1)
     end = w[..., 12:].mean(-1)
     amplitude = end - base
-    u = np.arange(-3, 13)
-    # Approximate matched filter; not a clock conversion or a bound on alpha.
-    ramp = np.clip((u*3.3+1)/31, 0, 1)
-    step = u >= 5
+    step = OFFSETS >= 5
 
     def rmse(template):
         e = w - base[..., None] - amplitude[..., None]*template.astype('f')
         return np.sqrt((e**2).mean(-1))
 
-    err = rmse(ramp)
+    err = rmse(RAMP)
     score = (rmse(step)-err)/(10+err)
-    score[(amplitude < 60) | (end < 18)] = -1
+    score[(amplitude < min_amplitude) | (end < 18)] = -1
     if guard:
         # A colour already present just outside the cell could simply scroll in.
         wide = np.array([cv.dilate(a, np.ones((7, 7), np.uint8)) for a in s])

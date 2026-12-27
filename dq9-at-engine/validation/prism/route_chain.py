@@ -15,6 +15,7 @@ from player.map_cues import Cue, PinReader, read_cues
 from player.pin_motion import infer, pixel
 from relative_field import clock_cells
 from shrine import numbers
+from .hall_pulse import measure
 from .hall_tracks import fragments, solve as solve_tracks
 from .pin_hall import tail
 from .pin_passage import ticks
@@ -92,7 +93,8 @@ def sightings(frames, points, matcher, species, *, samples=None):
     for f in points:
         hits = matcher.locate(frames[f, :, 256:], species)
         if samples is not None:
-            samples[f] = [dict(foot=tuple(h['foot']), species=h['species']) for h in hits]
+            samples[f] = [dict(foot=tuple(h['foot']), species=h['species'], xywh=tuple(h.get('xywh', ())))
+                          for h in hits]
         tracks.assign(f / 30, hits)
         for h in hits:
             sp = h["species"]
@@ -105,6 +107,29 @@ def sightings(frames, points, matcher, species, *, samples=None):
             r = ceil(hypot(max(abs(x0), abs(x1)), max(abs(z0), abs(z1))))
             events.setdefault(f, []).append(Observation(accepted[sp], (sp,), (-r, r, -r, r)))
     return events
+
+
+def compare_tracks(info, model, initial, lanes, samples, events, start, offset, frames, first, end):
+    # Both runs must have the same endpoint, even for an unlabelled fragment.
+    hits = {f+offset: h for f, h in samples.items() if f <= end}
+    checkpoints = {f+offset for f in events} or {end+offset}
+    try:
+        info['tracked'] = solve_tracks(model, initial, lanes, hits, checkpoints, start, project)
+    except Unresolved as exc:
+        info['tracked'] = dict(status='UNRESOLVED', reason=str(exc))
+        return
+    if info['tracked']['status'] != 'SUPPORTED':
+        return
+    evidence = measure(frames[first:end+1, :, 256:], first+offset, fragments(hits))
+    windows = {i: p['window'] for i, p in evidence.items() if p['status'] == 'candidate'}
+    pulse = info['pulse'] = dict(conditional=True, offline=True, images_through=end+offset,
+                                 evidence=evidence, status='NO_EVIDENCE')
+    if windows:
+        try:
+            pulse.update(solve_tracks(model, initial, lanes, hits, checkpoints, start, project,
+                                      windows=windows))
+        except Unresolved as exc:
+            pulse.update(status='UNRESOLVED', reason=str(exc))
 
 
 def proposals(assets, points, end, entry, args):
@@ -215,8 +240,4 @@ def continue_route(args, row, survey, atlas, models, rows, report, entry, box, m
             count=current.bit_count(),
         )
     if samples is not None:
-        try:
-            info['tracked'] = solve_tracks(model, initial, lanes, {f+offset: h for f, h in samples.items()},
-                                           {f+offset for f in events} or {end+offset}, start, project)
-        except Unresolved as exc:
-            info['tracked'] = dict(status='UNRESOLVED', reason=str(exc))
+        compare_tracks(info, model, initial, lanes, samples, events, start, offset, frames, min(points), end)

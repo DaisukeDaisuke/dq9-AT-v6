@@ -340,6 +340,10 @@ def main(*, review=None):
                     tr = hall['tracked']
                     print(label, 'D04M02 tracks', tr['status'],
                           tr.get('count', tr.get('reason', tr.get('failed_at'))), flush=True)
+                if 'pulse' in hall:
+                    pulse = hall['pulse']
+                    print(label, 'D04M02 pulse (conditional)', pulse['status'],
+                          pulse.get('count', pulse.get('reason', pulse.get('failed_at', ''))), flush=True)
     args.out.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n')
 
 
