@@ -34,8 +34,12 @@ screens truncated before pose inference. See [inputs, results and limitations](.
 
 ## Retrospective occupancy and position queries
 
-`python -B -m validation.prism.requery` takes the same arguments as hybrid `auto_passage`.
-It adds `passages[].review` for supported west passages, without replacing `current`.
+The default hybrid `auto_passage` now verifies withheld axes before publishing the terminal
+west `current` and `count`. `F06.cuts` retains the original per-cut answers. Inspect
+`before_requery` and `requery.probes` for the difference, or use `--no-requery` to reproduce
+the first pass. See the [occupancy-guided comparison](../../docs/40-occupancy-edge.md).
+`python -B -m validation.prism.requery` remains a diagnostic control: it records only the
+later-image checks in `passages[].review` without replacing the first-pass `current`.
 `python -B -m validation.prism.requery_scale --help` measures a prefix at different
 candidate counts. See [controls, budgets and results](../../docs/40-requery-run.md).
 

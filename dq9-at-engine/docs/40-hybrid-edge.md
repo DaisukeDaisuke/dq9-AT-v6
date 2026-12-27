@@ -1,5 +1,7 @@
 # 画面中央は従来の観測、端は画像で軸を選び、同じDAGへ返す
 
+現在は西の終端で[占有を使った再照会](40-occupancy-edge.md)も行う。本章の比較時点のハイブリッド単独は `--no-requery` で再現する。
+
 `validation.prism.auto_passage` は方式指定なしでハイブリッド方式を使う。`--hybrid-edge` の明示も同じ。旧方式は `--legacy`、従来のDAG予測は `--dag-edge` で比較できる。`--probe` は旧方式の診断専用。`--edge-history` はハイブリッド方式とDAG予測方式のどちらでも追加指定できる。
 
 基点 `057eea7`。[端の位置条件の監査](40-edge-position-audit.md)を受け、`97c27bc` でハイブリッド方式を追加した。現時点の録画での採用条件は仮説であり、正解ATの保持保証ではない。
@@ -45,9 +47,9 @@
 run() { python -B -m validation.prism.auto_passage "$ROM" "$ENC_JSON" "$DIR" "$VIDEO" "$OUT/$1.json" --index "$INDEX" "${@:2}"; }
 run base --legacy
 run edge --dag-edge
-run hybrid
+run hybrid --no-requery
 # 出生期限を追加する場合だけ。上記の比較とは別。
-run hybrid_history --edge-history
+run hybrid_history --no-requery --edge-history
 DQ9_ROM="$ROM" python -B -m unittest discover -t . -s tests -p 'test_*.py'
 DQ9_ROM="$ROM" python -B -m unittest discover -t . -s validation/prism -p 'test_*.py'
 ```

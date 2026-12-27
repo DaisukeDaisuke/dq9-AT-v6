@@ -1,8 +1,9 @@
 """Retrospective F06 experiment on the *existing* hybrid passage DAG.
 
-Run like auto_passage. Published answers are not changed. All projections
-below label hypotheses with the AT at the end of the passage, not at the
-queried image. Stop at the first west cut; never cross a transfer.
+auto_passage publishes refine()'s joint answer. Running this module directly
+retains the old diagnostic: first-pass answers plus a later-image-only review.
+All projections label hypotheses with the AT at the end of the passage, not
+at the queried image. Stop at the first west cut; never cross a transfer.
 """
 from collections import defaultdict
 from time import perf_counter
@@ -13,7 +14,7 @@ from field import Unresolved
 from foot_domain import intersect
 from run import union
 from shrine import numbers
-from . import auto_passage
+from .occupancy_edge import anchors, targets
 from .edge_axes import RADIUS
 from .micro import observations
 from .seeded_passage import bits_of
@@ -118,11 +119,24 @@ def tighten(field, pose, domain, obs, axis):
     return intersect(domain, x, z, obs.span) if x0 <= x <= x1 else None
 
 
-def verify(frames, track, f, axis):
-    """Re-read a withheld position from a later clear view of the same part.
+def match_patch(frame, patch, x, y):
+    """A unique match in the neighbourhood of the recorded colour peak."""
+    r = RADIUS
+    left, top = max(0, x-3*r), max(0, y-3*r)
+    roi = frame[top:y+3*r+1, left:x+3*r+1]
+    scores = cv.matchTemplate(roi, patch, cv.TM_CCOEFF_NORMED)
+    _, best, _, (i, j) = cv.minMaxLoc(scores)
+    scores[max(0,j-4):j+5, max(0,i-4):i+5] = -1
+    if best >= .8 and best-float(scores.max()) >= .1 and max(abs(left+i+r-x), abs(top+j+r-y)) <= r:
+        return best, left+i+r, top+j+r
+    return None
+
+
+def verify(frames, track, f, axis, *, outgoing=False):
+    """Re-read a withheld position from a clear view of the same part.
 
     Fixed old patch, no updating the template with predictions. Require a
-    continuous accepted track and a unique match inside the later vote box.
+    continuous accepted track and a unique match inside the reference vote box.
     A different part, a gap or no evidence is NOT evidence of absence.
     """
     old, _ = track[f]
@@ -132,24 +146,30 @@ def verify(frames, track, f, axis):
     patch = frames[f, y-r:y+r+1, x-r:x+r+1]
     if cv.meanStdDev(patch)[1].max() < 8:
         return None
-    for later in range(f+3, f+13, 3):
-        if later not in track:
+    refs = anchors(track, f, axis) if outgoing else range(f+3, f+13, 3)
+    for ref in refs:
+        if ref not in track:
             break
-        s, mode = track[later]
+        s, mode = track[ref]
         if mode not in ('full', axis):
             continue
-        u, v = s['x'], s['y']
-        left, top = max(0, u-3*r), max(0, v-3*r)
-        roi = frames[later, top:v+3*r+1, left:u+3*r+1]
-        scores = cv.matchTemplate(roi, patch, cv.TM_CCOEFF_NORMED)
-        _, best, _, (i, j) = cv.minMaxLoc(scores)
-        scores[max(0,j-4):j+5, max(0,i-4):i+5] = -1
-        if best >= .8 and best-float(scores.max()) >= .1 and max(abs(left+i+r-u), abs(top+j+r-v)) <= r:
-            return dict(later=later, score=round(best, 4))
+        matched = match_patch(frames[ref], patch, s['x'], s['y'])
+        if matched is None:
+            continue
+        score, u, v = matched
+        if not outgoing:
+            return dict(later=ref, score=round(score, 4))
+        # On exit the vote may jump between limbs. Require a round trip
+        # back to the original patch, not merely another part of the actor.
+        part = frames[ref, v-r:v+r+1, u-r:u+r+1]
+        back = match_patch(frames[f], part, x, y)
+        if back is not None and max(abs(back[1]-x), abs(back[2]-y)) <= 2:
+            return dict(earlier=ref, score=round(score, 4), reverse=round(back[0], 4))
     return None
 
 
-def review(model, rows, report, spots, axes, margin):
+def refine(model, rows, report, spots, axes, margin, *, targeted=True):
+    """Return terminal AT bits after joint verification and an audit trail."""
     start = perf_counter()
     cuts, paths = report['cuts'], report['paths']
     current = bits_of(rows)
@@ -158,6 +178,7 @@ def review(model, rows, report, spots, axes, margin):
     patterns = defaultdict(lambda: defaultdict(int))
     unlinked = defaultdict(set)
     possible = defaultdict(int)
+    rejected = defaultdict(int)
 
     def pose(level, lane):
         path = paths[lane]
@@ -170,6 +191,8 @@ def review(model, rows, report, spots, axes, margin):
         for o, axis in records.get(level, ()):
             if tighten(state, pose(level, lane), domain, o, axis) is not None:
                 possible[level, o.track, axis] |= bits
+            elif targeted:
+                rejected[level, o.track, axis] |= bits
         return domain
 
     # Carry the complete final projection domain, including observations
@@ -177,25 +200,33 @@ def review(model, rows, report, spots, axes, margin):
     back, stats = sweep(rows, len(cuts), collect, camera=True)
     if back != current:
         raise AssertionError('lost a terminal candidate')
-    questions = []
+    splits = []
     for level, table in patterns.items():
         for node, yes, no in occupancy(table, current):
             forced = size-no.bit_count()
             vacant = size-yes.bit_count()
             if forced and vacant:
-                questions.append(dict(f=cuts[level-1]['f'], node=node, occupied=forced,
-                                      vacant=vacant, either=size-forced-vacant,
-                                      worst_gain=min(forced, vacant), unlinked=node in unlinked[level]))
-    questions.sort(key=lambda q: (-q['worst_gain'], q['f'], q['node']))
+                q = dict(f=cuts[level-1]['f'], node=node, occupied=forced,
+                         vacant=vacant, either=size-forced-vacant,
+                         worst_gain=min(forced, vacant), unlinked=node in unlinked[level])
+                splits.append((q, yes & ~no, no & ~yes))
+    splits.sort(key=lambda item: (-item[0]['worst_gain'], item[0]['f'], item[0]['node']))
+    schedule = targets(splits, possible, rejected, tracks, cuts) if targeted else {}
     selected = defaultdict(list)
     probes = []
     single = current
     for level, points in records.items():
         f = cuts[level-1]['f']
         for o, axis in points:
-            bits = possible[level, o.track, axis]
+            key = level, o.track, axis
+            bits = possible[key]
             check = verify(axes.frames, tracks[o.track], f, axis)
-            probes.append(dict(f=f, track=o.track, axis=axis, if_measured=bits.bit_count(), image=check))
+            probe = dict(f=f, track=o.track, axis=axis, if_measured=bits.bit_count())
+            if key in schedule:
+                probe['target'] = schedule[key]
+                if not check:
+                    check = verify(axes.frames, tracks[o.track], f, axis, outgoing=True)
+            probes.append(dict(probe, image=check))
             if check:
                 selected[level].append((o, axis))
                 single &= bits
@@ -210,12 +241,32 @@ def review(model, rows, report, spots, axes, margin):
     result, extra = sweep(rows, len(cuts), joint, camera=True) if selected else (current, None)
     if result & ~single:
         raise AssertionError('joint answer exceeds marginal bounds')
-    return dict(status='SUPPORTED' if result else 'CONTRADICTION', scan=stats, joint=extra,
-                seconds=round(perf_counter()-start, 6), count=result.bit_count(),
-                marginal_upper=single.bit_count(), removed=list(numbers(current & ~result)),
-                probes=probes, split_count=len(questions), best=questions[:5],
-                patterns=max(map(len, patterns.values())))
+    if targeted:
+        # Report remaining ATs in the original groups. This is not a new
+        # classification of the surviving histories of ambiguous ATs.
+        chosen = {(q['f'], q['node']) for q in schedule.values()}
+        groups = {}
+        for i, (q, held, free) in enumerate(splits):
+            key = q['f'], q['node']
+            if i < 5 or key in chosen:
+                q['remaining_by_original_group'] = dict(occupied=(result & held).bit_count(),
+                                                       vacant=(result & free).bit_count(),
+                                                       either=(result & ~(held | free)).bit_count())
+                groups[key] = q
+        for target in schedule.values():
+            target.update(groups[target['f'], target['node']])
+    audit = dict(status='SUPPORTED' if result else 'CONTRADICTION', scan=stats, joint=extra,
+                 seconds=round(perf_counter()-start, 6), count=result.bit_count(),
+                 marginal_upper=single.bit_count(), removed=list(numbers(current & ~result)),
+                 probes=probes, split_count=len(splits), best=[q for q, _, _ in splits[:5]],
+                 patterns=max(map(len, patterns.values())))
+    return result, audit
+
+
+def review(model, rows, report, spots, axes, margin):
+    return refine(model, rows, report, spots, axes, margin, targeted=False)[1]
 
 
 if __name__ == '__main__':
+    from . import auto_passage
     auto_passage.main(review=review)

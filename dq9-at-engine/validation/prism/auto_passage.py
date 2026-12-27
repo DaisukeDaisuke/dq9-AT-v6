@@ -128,6 +128,15 @@ def run_clip(args, row, survey, key, seed, models, atlas, *, review=None):
         if name=='F05' and 'F06' in data:
             root = handoff(model,rows,atlas.load('F06').draws)
     current = bits_of(rows)
+    # Only refine at the terminal west cut. The old review command needs
+    # the unmodified first pass as its control, not an already reduced set.
+    if args.requery and review is None and name == 'F06':
+        from .requery import refine
+        row['before_requery'] = current.bit_count()
+        current, row['requery'] = refine(model, rows, report, spots, axes[name], args.anchor)
+        if not current:
+            row.update(status='CONTRADICTION', failed=name, failed_stage='requery')
+            return
     row.update(status='SUPPORTED', count=current.bit_count(), current=list(numbers(current)))
     # Optional retrospective validation. Do not change the published solution.
     if review is not None and name == 'F06':
@@ -149,7 +158,7 @@ def parse_args(argv=None):
     p.add_argument('--lower',type=int,default=0)
     mode = p.add_mutually_exclusive_group()
     mode.add_argument('--hybrid-edge', dest='mode', action='store_const', const='hybrid',
-                      help='select measurable axes using image correspondence and DAG feedback (default)')
+                      help='hybrid edge measurements and west occupancy requery (default)')
     mode.add_argument('--dag-edge', dest='mode', action='store_const', const='dag',
                       help='compare with the original DAG edge policy')
     mode.add_argument('--legacy', dest='mode', action='store_const', const='legacy',
@@ -158,8 +167,12 @@ def parse_args(argv=None):
                       help='run the legacy policy and diagnose the first failed cut')
     p.set_defaults(mode='hybrid')
     p.add_argument('--edge-history',action='store_true',help='also test earlier visible patches in either edge mode')
+    p.add_argument('--no-requery', action='store_true', help='compare with the first-pass hybrid result only')
     args = p.parse_args(argv)
     args.dag_edge = args.mode in ('hybrid', 'dag')
+    args.requery = args.mode == 'hybrid' and 'F06' in args.maps and not args.no_requery
+    if args.no_requery and args.mode != 'hybrid':
+        p.error('--no-requery applies to the hybrid policy only')
     if args.edge_history and not args.dag_edge:
         p.error('--edge-history cannot be used with --legacy or --probe')
     args.maps = tuple(k for k in ROUTE if k in args.maps)
@@ -189,6 +202,8 @@ def main(*, review=None):
         result.update(dag_edge=True, edge_history=args.edge_history)
         if args.mode == 'hybrid':
             result['hybrid_edge'] = True
+        if args.requery and review is None:
+            result['occupancy_edge'] = True
     args.out.parent.mkdir(parents=True,exist_ok=True)
     survey = Survey(args.rom,args.enc,args.dev)
     atlas = MapLoads(args.rom)
