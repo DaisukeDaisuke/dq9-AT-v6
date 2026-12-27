@@ -74,7 +74,7 @@ def confirm(transitions, start, anchor):
     return west, n >= 2 and names[n-2] == 'M03'
 
 
-def run_clip(args, row, survey, key, seed, models, atlas):
+def run_clip(args, row, survey, key, seed, models, atlas, *, review=None):
     start, stop, anchor = row['window']
     frames = decode(args.video,start,stop)
     try:
@@ -129,6 +129,12 @@ def run_clip(args, row, survey, key, seed, models, atlas):
             root = handoff(model,rows,atlas.load('F06').draws)
     current = bits_of(rows)
     row.update(status='SUPPORTED', count=current.bit_count(), current=list(numbers(current)))
+    # Optional retrospective validation. Do not change the published solution.
+    if review is not None and name == 'F06':
+        try:
+            row['review'] = review(model, rows, report, spots, axes[name], args.anchor)
+        except Unresolved as exc:
+            row['review'] = dict(status='UNRESOLVED', reason=str(exc))
 
 
 def parse_args(argv=None):
@@ -164,8 +170,10 @@ def parse_args(argv=None):
     return args
 
 
-def main():
+def main(*, review=None):
     args = parse_args()
+    if review is not None and (args.mode != 'hybrid' or 'F06' not in args.maps):
+        raise SystemExit('Retrospective review requires hybrid mode including F06')
     args.profiles = ordinary_profiles(args.rom,0) if args.mode == 'probe' else None
     cv.setNumThreads(1)
     key,seed = recording(args.video,args.seed)
@@ -196,7 +204,7 @@ def main():
         row = dict(window=window)
         begin = monotonic()
         try:
-            run_clip(args,row,survey,key,seed,models,atlas)
+            run_clip(args,row,survey,key,seed,models,atlas,review=review)
         except Unresolved as exc:
             row.update(status='UNRESOLVED',reason=str(exc))
         row['seconds'] = round(monotonic()-begin,3)
