@@ -114,7 +114,11 @@ def describe(path, cues, scale):
                 poses=[(p.x, p.z) for p in path.poses[1:]])
 
 
-def leg(args, model, cues, spots, assets, name, entry, origin, box, *, probe_profiles=None):
+def leg(args, model, cues, spots, assets, name, entry, origin, box, *, probe_profiles=None,
+        dag_edge=False, images=None):
+    if dag_edge:
+        from .dag_edge import bind_forecast, query, visible_by
+        queries = []
     east = name == 'F05'
     scale = assets.configs[name]['scale']
     paths, stats = infer(cues, entry, scale, assets, biases=range(-128, 129, 32),
@@ -132,13 +136,23 @@ def leg(args, model, cues, spots, assets, name, entry, origin, box, *, probe_pro
     # boundary, not a measurement at a common timestamp.
     for f in sorted(set(spots) | {max(map(max, lanes.values()))}):
         obs = observations(dict(f=f, spots=spots.get(f, [])), tracks, args.anchor, 'all')
+        segments = {i:[t for k,t in lanes[i].items() if previous < k <= f] for i in rows}
+        if not all(segments.values()):
+            raise Unresolved('empty_segment')
+        forecast = None
+        if dag_edge:
+            obs, deadlines, plan, forecast = query(model, rows, segments, previous, f, obs,
+                                                    spots.get(f, ()), images)
         options = interpretations([obs], f, model.budget)
+        if dag_edge:
+            options = visible_by(options, deadlines)
         following = {}
         for i, parents in rows.items():
-            seq = [t for k, t in lanes[i].items() if previous < k <= f]
-            if not seq:
-                raise Unresolved('empty_segment')
-            states = update(model, parents, seq, options)
+            seq = segments[i]
+            if forecast is None:
+                states = update(model, parents, seq, options)
+            else:
+                states = bind_forecast(model, forecast[i], seq[-1].xyz, options)
             if states:
                 following[i] = states
         before = list(rows)
@@ -146,11 +160,15 @@ def leg(args, model, cues, spots, assets, name, entry, origin, box, *, probe_pro
             last_supported = following
         rows = following
         cuts.append(dict(f=f, prior=before, lanes=list(rows), **summary(bits_of(rows))))
+        if dag_edge and plan:
+            queries.append(dict(plan, after=cuts[-1]['count']))
         if not rows:
             break
         previous = f
     report = dict(stats=stats, cues=[asdict(c) for c in cues], cuts=cuts,
                   paths=[describe(p, cues, scale) for p in paths], status='SUPPORTED' if rows else 'CONTRADICTION')
+    if dag_edge:
+        report['queries'] = queries
     if not rows and probe_profiles is not None:
         from .cut_probe import probe
         from .cut_residual import explain

@@ -271,6 +271,15 @@ class Slide(Model):
             state = replace(child,y=0,actors=actors) if child.y else child
             yield state,Edge(node,mask,child.y,born,removed)
 
+    def pin_reads(self, state, bound, node, memo, mask=-1):
+        """Constrain newly identified actors on their own original edges."""
+        for a,b in zip(state.actors,bound.actors,strict=True):
+            if b.seen and not a.seen:
+                node = constrain(node,a.born,self.species.get((a.group,b.seen),0),memo)
+                if not node.bits & mask:
+                    break
+        return node
+
     def anchors(self, parents, query, xyz, memo):
         # A track not supplied by a reverse birth arc must already have
         # existed. Bind its ORIGINAL read before considering any movement.
@@ -287,12 +296,7 @@ class Slide(Model):
                 for bound,_ in self.match(f,n.bits,xyz,old,query.reach,geometry_only=True):
                     if not self.stationary_ok(bound,query,old):
                         continue
-                    valid = n
-                    for a,b in zip(f.actors,bound.actors):
-                        if b.seen and not a.seen:
-                            valid = constrain(valid,a.born,self.species.get((a.group,b.seen),0),memo)
-                            if not valid.bits & mask:
-                                break
+                    valid = self.pin_reads(f,bound,n,memo,mask)
                     bits = valid.bits & mask
                     if bits:
                         boundary = merge([Edge(valid,bits)],f)

@@ -21,6 +21,14 @@ python -B -m validation.prism.run ROM ENC_JSON DIR OUT/test --hold --leave-run-o
 python -B -m validation.prism.run ROM ENC_JSON DIR OUT/rgb --hold --leave-run-out --no-edges
 ```
 
+## Optional DAG edge experiments (F05/F06)
+
+For the full-video AT comparison, use `python -B -m validation.prism.auto_passage --help`.
+`--dag-edge` queries the previous cut before committing a partial view. `--edge-history`
+additionally tests a delayed visibility deadline from earlier pixels. Neither is the default.
+`python -B -m validation.prism.edge_preview --help` runs a separate F06 forecast with both
+screens truncated before pose inference. See [inputs, results and limitations](../../docs/40-dag-edge-run.md).
+
 ## Second pass: protocol before opening the new bottom-screen samples
 
 The `confirm` rule in `confirm.py` was designed after looking at A–H. Use them for development only from here on. No change to the first detector. For each of 10 further passes selected only by title (see `revisit.PASSES`), decode `DIR/revisit/KEY-START.bin` with START as given and LENGTH=54. Run `python -B -m validation.prism.revisit ROM ENC_JSON DIR OUT/revisit`. Frequency calibration still uses the other 3 videos' original dev pairs only. It is a test on new intervals, not on unseen players. Fixed cues are intended for 10/22/51/78/88/147; no independent colour trigger for 145/256. The 3-of-7 rule tests repeated colour **support in addition to** the score ranking, rather than extrapolating from lack of colour. Empty `confirm` means withhold the species, NOT no monster. It does not require V1 `use`.

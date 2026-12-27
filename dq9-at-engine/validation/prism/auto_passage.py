@@ -95,6 +95,11 @@ def run_clip(args, row, survey, key, seed, models, atlas):
         raise Unresolved('missing_seed')
     row['origin'] = next(iter(fields))
     data = field_inputs(survey,frames,fields,west+540)
+    history = {}
+    if args.edge_history:
+        from .edge_history import EdgeHistory
+        for name, samples in fields.items():
+            history[name] = EdgeHistory(frames[:,:,256:], samples[0].f)
     del frames
     root = Support(((1<<args.window)-1)<<args.lower)
     for name, (cues,spots) in data.items():
@@ -103,10 +108,12 @@ def run_clip(args, row, survey, key, seed, models, atlas):
         entry, = (e for e in survey.assets.entries[name] if e['source']==src)
         box = atlas.walk_edges[name+'>'+dest]['exit_box_q12']
         rows,report,_ = leg(args,model,cues,spots,survey.assets,name,entry,root,box,
-                            probe_profiles=args.profiles)
+                            probe_profiles=args.profiles, dag_edge=args.dag_edge, images=history.get(name))
         f = report['cuts'][-1]['f']
         row[name] = dict(status=report['status'], through=round(start+f/30,3),
                          cuts=[(c['f'], c['count']) for c in report['cuts']])
+        if 'queries' in report:
+            row[name]['queries'] = report['queries']
         if not rows:
             row.update(status='CONTRADICTION', failed=name)
             if 'probe' in report:
@@ -128,8 +135,13 @@ def main():
     p.add_argument('--seed',type=lambda s:int(s,0),help='required for AT on unknown recordings')
     p.add_argument('--window',type=int,default=60000)
     p.add_argument('--lower',type=int,default=0)
-    p.add_argument('--probe',action='store_true',help='diagnose the first failed cut, never alter its status')
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument('--probe',action='store_true',help='diagnose the first failed cut, never alter its status')
+    mode.add_argument('--dag-edge',action='store_true',help='query forecast supports before matching partial views')
+    p.add_argument('--edge-history',action='store_true',help='also test earlier visible patches (requires --dag-edge)')
     args = p.parse_args()
+    if args.edge_history and not args.dag_edge:
+        p.error('--edge-history requires --dag-edge')
     args.maps = tuple(k for k in ROUTE if k in args.maps)
     args.width,args.beam,args.anchor = 8,48,48
     args.profiles = ordinary_profiles(args.rom,0) if args.probe else None
@@ -146,6 +158,8 @@ def main():
     result = dict(scan=scan, offline=True, certified=False, maps=args.maps, seed=seed,
                   diagnostic_probe=args.probe,
                   window=[args.lower,args.lower+args.window-1], passages=[])
+    if args.dag_edge:
+        result.update(dag_edge=True, edge_history=args.edge_history)
     args.out.parent.mkdir(parents=True,exist_ok=True)
     survey = Survey(args.rom,args.enc,args.dev)
     atlas = MapLoads(args.rom)
