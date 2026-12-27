@@ -21,6 +21,18 @@ python -B -m validation.prism.run ROM ENC_JSON DIR OUT/test --hold --leave-run-o
 python -B -m validation.prism.run ROM ENC_JSON DIR OUT/rgb --hold --leave-run-out --no-edges
 ```
 
+## Connected route (F05 → F06 → D04 → D04M01 → D04M02)
+
+The default `auto_passage` now requires evidence for the eastern entrance: town exit or a Zoom/wing arrival. `--town-only` reproduces the old comparison that starts at west without a preceding town title. `--maps F06` is an explicit west-only query. Neither is an automatic fallback on contradiction.
+
+```sh
+python -B -m validation.prism.auto_passage "$ROM" "$ENC_JSON" "$DIR" "$VIDEO" "$OUT/route.json" --hall-bank "$BANK" --index "$INDEX"
+# All recordings: regenerate calibration, ROM bank, title indices, controls and comparison
+python -B -m validation.prism.rebuild_route "$ROM" "$ENC_JSON" "$VIDEOS" "$OUT"
+```
+
+`--index` is optional. `--hall-bank` is the ROM template bank from [chapter 79](../../docs/79-handoff.md). `passages[].current` is still the **west** answer; `hall.current` refers to the last accepted **hall** observation. `hall.cuts[].retrospective.west_cut` is west after conditioning on that later evidence. `first_position_control` is a separate sensitivity test, never a replacement answer. See [results and assumptions](../../docs/40-route-chain.md) and [archived controls](archive/edge/README.md).
+
 ## Edge measurements (F05/F06)
 
 For the full-video AT comparison, use `python -B -m validation.prism.auto_passage --help`.

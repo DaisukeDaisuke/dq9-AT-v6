@@ -50,10 +50,16 @@ def tail_widths(ends):
 
 
 def tail(model, rows, west, entry, box, cues, assets, fade, shift=0, *, inspect_tail=None,
-         cut_shift=0):
-    """Retain each lane's last command, pose, clock and live monster slots."""
-    cut = RUN[KEY][1]
-    if west['cuts'][-1]['f'] != cut or cues[0].f != cut or cues[0].angle is None:
+         cut_shift=0, exit_states=None):
+    """Retain each lane's last command, pose, clock and live monster slots.
+
+    The separate shift experiments are specific to the original SaCQ cut.
+    For a route continuation keep the actual DAG, without listing ATs.
+    """
+    cut = west['cuts'][-1]['f']
+    if exit_states is not None and (shift or cut_shift):
+        raise ValueError('cannot transfer a reviewed correction')
+    if (exit_states is None and cut != RUN[KEY][1]) or cues[0].f != cut or cues[0].angle is None:
         raise Unresolved('unexpected_west_cut')
     scale = assets.configs['F06']['scale']
     height = entry['raw'][1]
@@ -70,7 +76,7 @@ def tail(model, rows, west, entry, box, cues, assets, fade, shift=0, *, inspect_
             p = advance(p, command, assets.sincos)
         if (p.x, p.z) != tuple(path['poses'][-1]) or path['start']+len(path['commands'])-1 != cut:
             raise AssertionError('disconnected pin lane')
-        bias = path['commands'][-1]-cues[0].angle
+        bias = (path['commands'][-1]-cues[0].angle+0x3244) % 0x6488-0x3244
         if cut_shift:
             # SaCQ's last command at f1285 starts a fresh correction block.
             # It was latched after movement; the f1285 field is unchanged.
@@ -113,6 +119,10 @@ def tail(model, rows, west, entry, box, cues, assets, fade, shift=0, *, inspect_
         if inspect_tail is not None:
             inspect_tail(model, lane, states, steps, contact)
         ends, _ = model.join(states, steps, now.xyz, ())
+        if exit_states is not None:
+            exit_states[lane] = ends
+            result.append(dict(lane=lane, contact=contact, max_marker_error=max(errors)))
+            continue
         widths = tail_widths(ends)
         if union(widths.values()) != union(s.bits for s in states.values()):
             raise Unresolved('lost_west_support')

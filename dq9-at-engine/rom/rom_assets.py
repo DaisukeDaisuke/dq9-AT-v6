@@ -94,7 +94,11 @@ class Assets:
         for path,di,pi in [('data/map/looladata.bin',4,6),('data/map/riremito.bin',2,4)]:
             for op,a in script(get(path)):
                 if op!=(103 if di==4 else 102) or not a[di]:continue
-                key=self.ids.get(a[di]);self.entries[key].append(dict(source=path,raw=[fixed(v) for v in a[pi:pi+3]],facing=None,kind='special'))
+                key=self.ids.get(a[di])
+                entry=dict(source=path,raw=[fixed(v) for v in a[pi:pi+3]],facing=None,kind='special')
+                if di==4:  # looladata.bin 103 -> ZoneEntry, both wing and spell
+                    entry.update(destination=a[0],name=a[2],facing=fixed(a[5]))
+                self.entries[key].append(entry)
         raw=get('data/pack_lv5/minimap.gp2');bridge=pathlib.Path(__file__).with_name('gp2_bridge.cjs')
         members={k:base64.b64decode(v) for k,v in json.loads(subprocess.check_output(['node',str(bridge)],input=raw))}
         self.images={pathlib.Path(k).stem:obg(v) for k,v in members.items() if k.endswith('.obg')};self.configs={};self.by_image=collections.defaultdict(list)

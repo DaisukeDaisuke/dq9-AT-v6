@@ -129,7 +129,8 @@ def measure(reader, frames, db, lut, *, read_player=True, selected=('F05', 'F06'
 class Survey:
     def __init__(self, rom, enc, dev):
         self.assets = Assets(rom)
-        self.reader = Route(self.assets, load_font(rom))
+        self.font = load_font(rom)
+        self.reader = Route(self.assets, self.font)
         self.db = tables(enc)
         self.colours = read_colours(rom, set().union(*self.db.values()))
         self.dev = Path(dev)

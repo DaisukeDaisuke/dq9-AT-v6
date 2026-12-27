@@ -6,11 +6,13 @@ All projections label hypotheses with the AT at the end of the passage, not
 at the queried image. Stop at the first west cut; never cross a transfer.
 """
 from collections import defaultdict
+from dataclasses import replace
 from time import perf_counter
 
 import cv2 as cv
 
 from field import Unresolved
+from field_slide import _postorder, merge
 from foot_domain import intersect
 from run import union
 from shrine import numbers
@@ -168,7 +170,54 @@ def verify(frames, track, f, axis, *, outgoing=False):
     return None
 
 
-def refine(model, rows, report, spots, axes, margin, *, targeted=True):
+def retained(rows, depth, visit, budget=500_000):
+    """Materialize the joint sweep's surviving edges before leaving F06.
+
+    Terminal bits alone would let an incompatible lane with the same AT
+    influence the exit. No later F06 camera observations are made here.
+    """
+    kept = {}
+    memo = {}
+
+    def parents(key):
+        node, level, lane, domain = key
+        if level == 1:
+            return
+        if node.boundary is not None:
+            level -= 1
+            domain = visit(level, lane, node.boundary, node.bits, domain)
+            if domain is None:
+                return
+        for e in node.edges:
+            yield e.parent, level, lane, domain
+
+    for lane, states in rows.items():
+        for state, root in states.items():
+            domain = visit(depth, lane, state, root.bits, state.scales)
+            if domain is None:
+                continue
+            start = root, depth, lane, domain
+            for key in _postorder(start, memo, parents):
+                if len(memo) >= budget:
+                    raise Unresolved('retained_graph_budget')
+                node, level, _, _ = key
+                if level == 1:
+                    memo[key] = node
+                    continue
+                edges = []
+                for edge, child in zip(node.edges, parents(key)):
+                    parent = memo[child]
+                    mask = edge.mask & (parent.bits << edge.width)
+                    if mask:
+                        edges.append(edge if parent is edge.parent and mask == edge.mask else
+                                     replace(edge, parent=parent, mask=mask))
+                memo[key] = node if tuple(edges) == node.edges else merge(edges, node.boundary)
+            if memo[start].bits:
+                kept.setdefault(lane, {})[state] = memo[start]
+    return kept
+
+
+def refine(model, rows, report, spots, axes, margin, *, targeted=True, keep_paths=False):
     """Return terminal AT bits after joint verification and an audit trail."""
     start = perf_counter()
     cuts, paths = report['cuts'], report['paths']
@@ -260,6 +309,11 @@ def refine(model, rows, report, spots, axes, margin, *, targeted=True):
                  marginal_upper=single.bit_count(), removed=list(numbers(current & ~result)),
                  probes=probes, split_count=len(splits), best=[q for q, _, _ in splits[:5]],
                  patterns=max(map(len, patterns.values())))
+    if keep_paths:
+        paths = retained(rows, len(cuts), joint) if selected else rows
+        if bits_of(paths) != result:
+            raise AssertionError('requery graph disagrees with sweep')
+        return result, audit, paths
     return result, audit
 
 

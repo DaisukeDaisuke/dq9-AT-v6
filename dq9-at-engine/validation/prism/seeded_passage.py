@@ -110,6 +110,7 @@ def traces(rows, limit=32):
 @dataclass(eq=False, frozen=True, slots=True)
 class Transfer(Support):
     bias: int = 0
+    source: str = 'F05'
 
 
 def birth_support(rows, observed):
@@ -149,13 +150,13 @@ def birth_support(rows, observed):
     return {a: {i: sorted(times) for i, times in items.items()} for a, items in result.items()}
 
 
-def handoff(model, rows, loads):
+def handoff(model, rows, loads, *, source='F05'):
     # Keep a distinct edge for each source path and load width. The source
     # graph has already advanced to contact plus the modeled old-actor tail.
     edges = []
     for bias, states in rows.items():
         for parent in states.values():
-            origin = Transfer(parent.bits, (Edge(parent, parent.bits),), bias=bias)
+            origin = Transfer(parent.bits, (Edge(parent, parent.bits),), bias=bias, source=source)
             for d in loads:
                 edges.append(Edge(origin, model.shift(parent.bits, d), d))
     return merge(edges)

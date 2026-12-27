@@ -22,9 +22,11 @@ from player.movement import Motion
 from reaction import load_behaviours
 from run import resources
 from shrine import Tape, numbers
+from .east_entry import identify
 from .first_walk import Survey
 from .map_index import index
 from .pin_passage import field_inputs, leg
+from .route_chain import continue_route, project
 from .seeded_passage import RUNS, SEEDS, bits_of, handoff
 
 
@@ -84,17 +86,22 @@ def run_clip(args, row, survey, key, seed, models, atlas, *, review=None):
             raise
         raise Unresolved('ambiguous_reentry') from e
     row['recognized'] = [(k,round(start+f/30,3)) for k,f in transitions]
-    west, linked = confirm(transitions,start,anchor)
-    if not linked:
-        # For instance a Zoom arrival is not the M03 warp. No substitution of
-        # the centre of the first pin for the unknown east entry position.
-        fields.pop('F05',None)
-    if not fields:
-        raise Unresolved('unconfirmed_east_entry')
+    west, town = confirm(transitions,start,anchor)
+    if args.town_only and not town:
+        fields.pop('F05', None)
+        if not fields:
+            raise Unresolved('unconfirmed_east_entry')
+    if 'F05' in fields:
+        first = next(f for k, f in transitions if k == 'F05')
+        east, evidence = identify(survey, frames, first, town)
+        row['entry'] = dict(**evidence, rom=east)
     if seed is None:
         raise Unresolved('missing_seed')
     row['origin'] = next(iter(fields))
-    data = field_inputs(survey,frames,fields,west+540)
+    beam = row.get('entry', {}).get('landing')
+    data = field_inputs(survey,frames,fields,west+540,landing=beam)
+    if beam is not None:
+        row['entry']['motion_from'] = data['F05'][0][0].f
     axes = {}
     if args.mode == 'hybrid':
         from .edge_axes import EdgeAxes
@@ -106,15 +113,33 @@ def run_clip(args, row, survey, key, seed, models, atlas, *, review=None):
         for name, samples in fields.items():
             history[name] = EdgeHistory(frames[:,:,256:], samples[0].f)
     del frames
+    solve_fields(args, row, survey, models, atlas, data, axes, history, review, args.east_first)
+    if (args.hall_bank and not args.east_first and args.mode == 'hybrid' and review is None
+            and row.get('failed') == 'F05'):
+        # The old first-position control is not a rescue of the strict fit.
+        # Keep it separate, with the same ROM entry, seed, window and images.
+        trial = row['first_position_control'] = {k:row[k] for k in ('window','entry','origin')}
+        try:
+            solve_fields(args, trial, survey, models, atlas, data, axes, history, None, True)
+        except Unresolved as exc:
+            trial.update(status='UNRESOLVED', reason=str(exc))
+
+
+def solve_fields(args, row, survey, models, atlas, data, axes, history, review, east_first):
+    start = row['window'][0]
     root = Support(((1<<args.window)-1)<<args.lower)
     for name, (cues,spots) in data.items():
         model = models[name]
-        src,dest = ('M03','F06') if name == 'F05' else ('F05','D04')
-        entry, = (e for e in survey.assets.entries[name] if e['source']==src)
+        if name == 'F05':
+            entry, dest = row['entry']['rom'], 'F06'
+        else:
+            entry, = (e for e in survey.assets.entries[name] if e['source']=='F05')
+            dest = 'D04'
         box = atlas.walk_edges[name+'>'+dest]['exit_box_q12']
-        rows,report,_ = leg(args,model,cues,spots,survey.assets,name,entry,root,box,
+        rows,report,last = leg(args,model,cues,spots,survey.assets,name,entry,root,box,
                             probe_profiles=args.profiles, dag_edge=args.dag_edge,
-                            images=history.get(name), axes=axes.get(name))
+                            images=history.get(name), axes=axes.get(name),
+                            geometry='first' if name == 'F05' and east_first else 'all')
         f = report['cuts'][-1]['f']
         row[name] = dict(status=report['status'], through=round(start+f/30,3),
                          cuts=[(c['f'], c['count']) for c in report['cuts']])
@@ -122,22 +147,36 @@ def run_clip(args, row, survey, key, seed, models, atlas, *, review=None):
             row[name]['queries'] = report['queries']
         if not rows:
             row.update(status='CONTRADICTION', failed=name)
+            if last:
+                row['last_supported'] = dict(map=name, f=report['cuts'][-2]['f'],
+                                             count=bits_of(last).bit_count(),
+                                             retrospective=project(last) if 'handoff' in row else {})
             if 'probe' in report:
                 row['probe'] = report['probe']
             return
         if name=='F05' and 'F06' in data:
-            root = handoff(model,rows,atlas.load('F06').draws)
+            loads = atlas.load('F06').draws
+            root = handoff(model,rows,loads)
+            row['handoff'] = dict(loads=loads, west_entry_count=root.bits.bit_count())
     current = bits_of(rows)
     # Only refine at the terminal west cut. The old review command needs
     # the unmodified first pass as its control, not an already reduced set.
     if args.requery and review is None and name == 'F06':
         from .requery import refine
         row['before_requery'] = current.bit_count()
-        current, row['requery'] = refine(model, rows, report, spots, axes[name], args.anchor)
+        current, row['requery'], rows = refine(model, rows, report, spots, axes[name], args.anchor,
+                                               keep_paths=True)
         if not current:
             row.update(status='CONTRADICTION', failed=name, failed_stage='requery')
             return
+    if 'handoff' in row:
+        row['retrospective'] = project(rows)
     row.update(status='SUPPORTED', count=current.bit_count(), current=list(numbers(current)))
+    if args.hall_bank:
+        try:
+            continue_route(args, row, survey, atlas, models, rows, report, entry, box, args.matcher, decode)
+        except Unresolved as exc:
+            row.setdefault('hall', {}).update(status='UNRESOLVED', reason=str(exc))
     # Optional retrospective validation. Do not change the published solution.
     if review is not None and name == 'F06':
         try:
@@ -151,6 +190,11 @@ def parse_args(argv=None):
     for name in ('rom','enc','dev','video','out'):
         p.add_argument(name,type=Path)
     p.add_argument('--maps',nargs='+',choices=ROUTE,default=ROUTE)
+    p.add_argument('--hall-bank',type=Path,help='continue both fields to D04M02 with a ROM template bank')
+    p.add_argument('--east-first', action='store_true',
+                   help='sensitivity control: first position per eastern fragment; keep species and survival')
+    p.add_argument('--town-only', action='store_true',
+                   help='old comparison: start at west when no town title precedes east')
     p.add_argument('--index',type=Path,help='optional cached output of map_index on this video')
     p.add_argument('--fps',type=float,help='dense title scan instead of key pictures')
     p.add_argument('--seed',type=lambda s:int(s,0),help='required for AT on unknown recordings')
@@ -176,6 +220,10 @@ def parse_args(argv=None):
     if args.edge_history and not args.dag_edge:
         p.error('--edge-history cannot be used with --legacy or --probe')
     args.maps = tuple(k for k in ROUTE if k in args.maps)
+    if args.east_first and ('F05' not in args.maps or args.town_only or args.mode != 'hybrid'):
+        p.error('--east-first requires hybrid east inference')
+    if args.hall_bank and (args.maps != ROUTE or args.town_only):
+        p.error('--hall-bank requires both fields and route identification')
     args.width,args.beam,args.anchor = 8,48,48
     if (args.window<=0 or args.lower<0 or (args.index and args.fps is not None) or
             (args.seed is not None and not 0 <= args.seed < 1<<32)):
@@ -194,9 +242,9 @@ def main(*, review=None):
             index(args.rom,args.video,ROUTE,args.fps))
     if (scan['video']!=args.video.name or scan['bytes']!=args.video.stat().st_size or
             not set(ROUTE)<=set(scan['targets'])):
-        p.error('wrong recording or missing route titles in index')
+        raise SystemExit('wrong recording or missing route titles in index')
     result = dict(scan=scan, offline=True, certified=False, maps=args.maps, seed=seed,
-                  diagnostic_probe=args.mode == 'probe',
+                  diagnostic_probe=args.mode == 'probe', town_only=args.town_only, east_first=args.east_first,
                   window=[args.lower,args.lower+args.window-1], passages=[])
     if args.dag_edge:
         result.update(dag_edge=True, edge_history=args.edge_history)
@@ -210,10 +258,15 @@ def main(*, review=None):
     models = {}
     if seed is not None:
         tape = Tape(seed,args.lower+args.window+20000)
-        maps = resources(args.rom,[20005,20006])
+        zones = {name:20000+int(name[1:]) for name in args.maps}
+        if args.hall_bank:
+            from monster_match import load_matcher
+            args.matcher = load_matcher(args.hall_bank)
+            zones['D04M02'] = 7402
+        maps = resources(args.rom,list(zones.values()))
         rules = load_behaviours(args.rom)
-        for name in args.maps:
-            models[name] = Slide(tape,*maps[20000+int(name[1:])],rules,
+        for name, zone in zones.items():
+            models[name] = Slide(tape,*maps[zone],rules,
                                  motion=Motion(survey.assets),budget=16384)
     for window in windows(scan['visits']):
         row = dict(window=window)
@@ -226,6 +279,15 @@ def main(*, review=None):
         result['passages'].append(row)
         print(window,row['status'],row.get('count',row.get('reason',row.get('failed'))),
               row['seconds'],flush=True)
+        for label, result in [('main', row), ('first_position_control', row.get('first_position_control'))]:
+            if not result:
+                continue
+            if label != 'main':
+                print(label, result['status'], result.get('count',result.get('failed',result.get('reason'))),
+                      flush=True)
+            if 'hall' in result:
+                hall = result['hall']
+                print(label, 'D04M02', hall['status'], hall.get('count',hall.get('reason')),flush=True)
     args.out.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n')
 
 

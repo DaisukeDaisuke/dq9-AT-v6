@@ -1,6 +1,6 @@
 # ふういんのほこらのメタルスライム初回出現 PoC
 
-**[元動画を丸ごと入力して地名を自動検出し、東→西のAT推論を実行](docs/40-auto-passage.md)**。地名一覧のみなら `python -m validation.prism.map_index ROM VIDEO maps.json`。`auto_passage` は指定時刻・目視の敵ラベルなしで通過ごとの候補と矛盾を返す。オフライン用。
+**[東→西→ふういんのほこらのマップ間AT推論](docs/40-route-chain.md)**。`--hall-bank` で広間の目撃から東・西にも支持を返す。[元動画の地名検出](docs/40-auto-passage.md)。地名一覧のみなら `python -m validation.prism.map_index ROM VIDEO maps.json`。`auto_passage` は指定時刻・目視の敵ラベルなしで通過ごとの候補と矛盾を返す。オフライン用。
 
 **[通常進入の下限と、F05末→F06→ふういんのほこらの接続](docs/78-entry-proof.md)**。`route_floor.py --atlas-loads` と `live.py --walk-proof examples/walk-proof.json` は独立の追加条件。出口の更新を切り、保留消費を親別に接続する。広間の初期化32は総差ではなく、残り不明なら操作は出さない。
 

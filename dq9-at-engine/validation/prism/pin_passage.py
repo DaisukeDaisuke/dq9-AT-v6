@@ -16,7 +16,7 @@ from field import Field, Pose, Tick, Unresolved
 from field_slide import Slide, Support
 from map_load import MapLoads
 from micro_slide import interpretations
-from player.map_cues import PinReader, read_cues
+from player.map_cues import PinReader, read_cues, touch
 from player.pin_motion import advance, infer, pixel
 from player.movement import Motion  # enemy movement only
 from reaction import load_behaviours
@@ -44,7 +44,7 @@ def capture(args, survey, *, frames=None):
     return field_inputs(survey, frames, fields, RUN[args.run][1], args.review_wing)
 
 
-def field_inputs(survey, frames, fields, west_end, review_wing=False):
+def field_inputs(survey, frames, fields, west_end, review_wing=False, *, landing=None):
     result = {}
     for name, samples in fields.items():
         if not samples:
@@ -54,6 +54,12 @@ def field_inputs(survey, frames, fields, west_end, review_wing=False):
         # Only examine a contiguous bright prefix; do not roll through black.
         while begin > max(0, first-10) and frames[begin-1, :, 256:].mean() > 95:
             begin -= 1
+        if name == 'F05' and landing is not None:
+            # Zoom can expose a continuous stroke before the ten-frame
+            # pre-title window. Do not take the cyan beam itself as a ray.
+            while (begin > landing+10 and frames[begin-1, :, 256:].mean() > 95
+                   and touch(frames[begin-1, :, 256:]) is not None):
+                begin -= 1
         end = samples[-1].f if name == 'F05' else west_end
         if end > samples[-1].f:
             raise Unresolved('missing_video_tail')
@@ -89,7 +95,7 @@ def ticks(model, path, entry, exit_box):
             after += (advance(after[-1], None, model.motion.table),)
     for f, p in enumerate(after, path.start):
         xyz = position(p)
-        if path.contact is None and all(lo <= v <= hi for (lo, hi), v in zip(exit_box, xyz, strict=True)):
+        if exit_box is not None and path.contact is None and all(lo <= v <= hi for (lo, hi), v in zip(exit_box, xyz, strict=True)):
             raise Unresolved('unexpected_west_exit')
         point = tuple(x//4096 for x in xyz)
         home = min(range(len(model.nodes)), key=lambda n: sum(abs(a-b) for a, b in
@@ -115,7 +121,7 @@ def describe(path, cues, scale):
 
 
 def leg(args, model, cues, spots, assets, name, entry, origin, box, *, probe_profiles=None,
-        dag_edge=False, images=None, axes=None):
+        dag_edge=False, images=None, axes=None, geometry='all'):
     if dag_edge:
         from .dag_edge import bind_forecast, query, visible_by
         queries = []
@@ -135,7 +141,7 @@ def leg(args, model, cues, spots, assets, name, entry, origin, box, *, probe_pro
     # Each lane runs to its own exit. The final east projection is a transfer
     # boundary, not a measurement at a common timestamp.
     for f in sorted(set(spots) | {max(map(max, lanes.values()))}):
-        obs = observations(dict(f=f, spots=spots.get(f, [])), tracks, args.anchor, 'all')
+        obs = observations(dict(f=f, spots=spots.get(f, [])), tracks, args.anchor, geometry)
         segments = {i:[t for k,t in lanes[i].items() if previous < k <= f] for i in rows}
         if not all(segments.values()):
             raise Unresolved('empty_segment')
