@@ -15,6 +15,7 @@ from player.map_cues import Cue, PinReader, read_cues
 from player.pin_motion import infer, pixel
 from relative_field import clock_cells
 from shrine import numbers
+from .hall_tracks import fragments, solve as solve_tracks
 from .pin_hall import tail
 from .pin_passage import ticks
 from .route_video import RIGHT_EDGE
@@ -83,13 +84,15 @@ def hall_frames(survey, frames, west_cut, limit=210):
     return route, points
 
 
-def sightings(frames, points, matcher, species):
+def sightings(frames, points, matcher, species, *, samples=None):
     """Use repeated ROM matches. Do not count a reacquired species as a new birth."""
     tracks = Tracks()
     accepted = {}
     events = {}
     for f in points:
         hits = matcher.locate(frames[f, :, 256:], species)
+        if samples is not None:
+            samples[f] = [dict(foot=tuple(h['foot']), species=h['species']) for h in hits]
         tracks.assign(f / 30, hits)
         for h in hits:
             sp = h["species"]
@@ -130,7 +133,9 @@ def continue_route(args, row, survey, atlas, models, rows, report, entry, box, m
     # Use the same integer-second decoding origin relative to the 30 Hz grid.
     offset = (cut // 30) * 30
     frames = decode(args.video, start + offset // 30, start + offset // 30 + 35)
-    route, points = hall_frames(survey, frames, cut - offset)
+    route, points = hall_frames(survey, frames, cut - offset, limit=args.hall_horizon or 210)
+    if args.hall_horizon is not None and max(points)-min(points) != args.hall_horizon:
+        raise Unresolved('short_hall_horizon')
     info = row["hall"] = dict(route=[(k, f + offset) for k, f in route])
     cues = read_cues(frames, range(cut - offset, route[0][1]), PinReader(survey.assets, "F06"),
                      origin=args.touch_origin)
@@ -149,11 +154,22 @@ def continue_route(args, row, survey, atlas, models, rows, report, entry, box, m
     info["entry"] = summary(root.bits)
     model = models["D04M02"]
     allowed = {sp for group in model.groups for sp, weight in group["entries"] if weight}
-    events = sightings(frames, points, matcher, allowed)
-    if not events:
-        raise Unresolved("no_repeated_hall_match")
+    samples = {} if not args.hall_first_only else None
+    events = sightings(frames, points, matcher, allowed, samples=samples)
+    # A fixed horizon advances both answers to the same time without any
+    # later marker or image. Empty ticks do not imply an empty field.
+    if events and args.hall_horizon is not None:
+        events.setdefault(max(points), [])
+    if events:
+        end = max(events)
+    else:
+        # Geometry can still be used when no label was ever confirmed.
+        geometry = fragments(samples) if samples else {}
+        if not geometry:
+            raise Unresolved("no_repeated_hall_match")
+        end = max(points) if args.hall_horizon is not None else max(geometry)
     (target,) = (e for e in survey.assets.entries["D04M02"] if e["source"] == "D04M01")
-    paths = proposals(survey.assets, points, max(events), target, args)
+    paths = proposals(survey.assets, points, end, target, args)
     # Absolute frame labels across maps, including the deferred birth reads.
     lanes = {i: ticks(model, replace(p, start=p.start + offset), target, None, party_size=args.party_size)
              for i, p in enumerate(paths)}
@@ -161,6 +177,7 @@ def continue_route(args, row, survey, atlas, models, rows, report, entry, box, m
         i: {Field(clock=c): root for c, _ in clock_cells(model.groups, [33] * len(seq))}
         for i, seq in lanes.items()
     }
+    initial = rows
     info["cuts"] = []
     last = -1
     for local, obs in events.items():
@@ -186,11 +203,20 @@ def continue_route(args, row, survey, atlas, models, rows, report, entry, box, m
         )
         if not following:
             info["status"] = "CONTRADICTION"
-            return
+            break
         rows, last = following, f
-    info.update(
-        status="SUPPORTED",
-        through=info["cuts"][-1]["through"],
-        current=list(numbers(current)),
-        count=current.bit_count(),
-    )
+    if not events:
+        info.update(status='UNRESOLVED', reason='no_repeated_hall_match')
+    elif following:
+        info.update(
+            status="SUPPORTED",
+            through=info["cuts"][-1]["through"],
+            current=list(numbers(current)),
+            count=current.bit_count(),
+        )
+    if samples is not None:
+        try:
+            info['tracked'] = solve_tracks(model, initial, lanes, {f+offset: h for f, h in samples.items()},
+                                           {f+offset for f in events} or {end+offset}, start, project)
+        except Unresolved as exc:
+            info['tracked'] = dict(status='UNRESOLVED', reason=str(exc))

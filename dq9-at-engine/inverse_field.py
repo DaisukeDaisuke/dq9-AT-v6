@@ -217,7 +217,9 @@ class Query:
                 for j,s in enumerate(sights):
                     if t.pts>s.first or not covers(r.site.pos,xyz,s,radius):
                         continue
-                    sp = model.species.get((r.site.group,s.species))
+                    # A position-only track still needs a successful registration
+                    # and its full draw width. Delay only the species predicate.
+                    sp = model.species.get((r.site.group,s.species)) if s.species else -1
                     if sp is not None:
                         bindings.append((1<<j,r,sp))
             for need,after in self.left.items():

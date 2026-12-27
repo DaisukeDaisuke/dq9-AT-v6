@@ -188,7 +188,7 @@ class Field:
 
 @dataclass(frozen=True)
 class Sight:
-    species: int
+    species: int           # 0 = position only; leave the original draw unpinned
     relative: tuple        # xmin,xmax,zmin,zmax (Q12)
     first: float           # already visible by this PTS, not a birth time
     track: int
@@ -530,18 +530,18 @@ class Model:
             if s.track in f.retired:
                 return
             for j,a in enumerate(actors):
-                if j in used or a.born>s.first or a.seen not in (0,s.species):
+                if j in used or a.born>s.first or (s.species and a.seen not in (0,s.species)):
                     continue
                 if any(s.track in other.tracks for k,other in enumerate(actors) if k!=j):
                     continue
                 x,_,z = sub(a.pos,xyz)
                 if not (x0-reach<=x<=x1+reach and z0-reach<=z<=z1+reach):
                     continue
-                valid = support if geometry_only else self.restrict_draw(
+                valid = support if geometry_only or not s.species else self.restrict_draw(
                     support, self.species.get((a.group,s.species),0), f.y-a.b)
                 if valid:
                     tracks = a.tracks if s.track in a.tracks else a.tracks+(s.track,)
-                    actor = replace(a,seen=s.species,tracks=tracks)
+                    actor = replace(a,seen=s.species or a.seen,tracks=tracks)
                     yield from bind(i+1,used|{j},actors[:j]+(actor,)+actors[j+1:],valid)
         yield from bind(0,set(),f.actors,bits)
 

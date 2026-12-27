@@ -210,6 +210,10 @@ def parse_args(argv=None):
         p.add_argument(name,type=Path)
     p.add_argument('--maps',nargs='+',choices=ROUTE,default=ROUTE)
     p.add_argument('--hall-bank',type=Path,help='continue both fields to D04M02 with a ROM template bank')
+    p.add_argument('--hall-horizon', type=int, metavar='FRAMES',
+                   help='compare at this 30 Hz offset from hall detection (3..210, multiple of 3)')
+    p.add_argument('--hall-first-only', action='store_true',
+                   help='only run the old first-per-species hall control, without delayed track binding')
     p.add_argument('--strict-east', action='store_true',
                    help='disable conditional axis retries; restore the old hall first-position control')
     p.add_argument('--east-first', action='store_true',
@@ -258,6 +262,10 @@ def parse_args(argv=None):
         p.error('--strict-east and --east-first are mutually exclusive')
     if args.east_first and ('F05' not in args.maps or args.town_only or args.mode != 'hybrid'):
         p.error('--east-first requires hybrid east inference')
+    if args.hall_horizon is not None and (not args.hall_bank or args.hall_horizon not in range(3,211,3)):
+        p.error('--hall-horizon requires --hall-bank and a multiple of 3 from 3 to 210')
+    if args.hall_first_only and not args.hall_bank:
+        p.error('--hall-first-only requires --hall-bank')
     if args.hall_bank and (args.maps != ROUTE or args.town_only):
         p.error('--hall-bank requires both fields and route identification')
     args.width,args.beam,args.anchor = 8,48,48
@@ -282,7 +290,8 @@ def main(*, review=None):
     result = dict(scan=scan, offline=True, certified=False, maps=args.maps, seed=seed,
                   diagnostic_probe=args.mode == 'probe', town_only=args.town_only, east_first=args.east_first,
                   strict_east=args.strict_east, party_size=args.party_size, touch_origin=args.touch_origin,
-                  east_display_clock=args.east_display_clock,
+                  east_display_clock=args.east_display_clock, hall_horizon=args.hall_horizon,
+                  hall_tracks=bool(args.hall_bank and not args.hall_first_only),
                   window=[args.lower,args.lower+args.window-1], passages=[])
     if args.dag_edge:
         result.update(dag_edge=True, edge_history=args.edge_history)
@@ -327,6 +336,10 @@ def main(*, review=None):
             if 'hall' in branch:
                 hall = branch['hall']
                 print(label, 'D04M02', hall['status'], hall.get('count',hall.get('reason')),flush=True)
+                if 'tracked' in hall:
+                    tr = hall['tracked']
+                    print(label, 'D04M02 tracks', tr['status'],
+                          tr.get('count', tr.get('reason', tr.get('failed_at'))), flush=True)
     args.out.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n')
 
 
