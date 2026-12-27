@@ -1,5 +1,7 @@
 # ふういんのほこらのメタルスライム初回出現 PoC
 
+**[元動画を丸ごと入力して地名を自動検出し、東→西のAT推論を実行](docs/40-auto-passage.md)**。地名一覧のみなら `python -m validation.prism.map_index ROM VIDEO maps.json`。`auto_passage` は指定時刻・目視の敵ラベルなしで通過ごとの候補と矛盾を返す。オフライン用。
+
 **[通常進入の下限と、F05末→F06→ふういんのほこらの接続](docs/78-entry-proof.md)**。`route_floor.py --atlas-loads` と `live.py --walk-proof examples/walk-proof.json` は独立の追加条件。出口の更新を切り、保留消費を親別に接続する。広間の初期化32は総差ではなく、残り不明なら操作は出さない。
 
 **[独立した外部時計で採取の再抽選を除外する](docs/68-external-pickup-timer.md)**。`python pickup_timer.py ROM TIMER.json` で映像なしに点検できる。`route_floor.py --scenario-out` で生成したシナリオには、生成時または `live.py` 実行時に `--pickup-timer FILE` を指定する。時計なし・境界未解決は `pickup_clock_unresolved`。`examples/pickup-timer.json` は仮の入力例で実測値ではない。

@@ -85,9 +85,9 @@ def movement_samples(samples, short_touch):
     return prefix + samples[head:], samples[head].f
 
 
-def measure(reader, frames, db, lut, *, read_player=True):
+def measure(reader, frames, db, lut, *, read_player=True, selected=('F05', 'F06')):
     """Use title and map geometry together; never use a later sight early."""
-    fields = {'F05': [], 'F06': []}
+    fields = {key: [] for key in selected}
     active = None
     previous = None
     transitions = []
@@ -102,6 +102,7 @@ def measure(reader, frames, db, lut, *, read_player=True):
             elif key and key != previous:
                 transitions.append((key, f))
                 previous = key
+                active = None
                 if key == 'D04':
                     break
                 if key in fields:
@@ -133,7 +134,7 @@ class Survey:
         self.colours = read_colours(rom, set().union(*self.db.values()))
         self.dev = Path(dev)
 
-    def read(self, key, frames, *, read_player=True):
+    def read(self, key, frames, *, read_player=True, selected=('F05', 'F06')):
         keys = tuple(k for k in DEV if k != key)
         lut = dictionary(self.colours, train_frames(self.dev, keys))
-        return measure(self.reader, frames, self.db, lut, read_player=read_player)
+        return measure(self.reader, frames, self.db, lut, read_player=read_player, selected=selected)

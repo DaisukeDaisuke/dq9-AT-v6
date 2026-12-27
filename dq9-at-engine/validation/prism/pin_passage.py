@@ -41,14 +41,20 @@ def capture(args, survey, *, frames=None):
     transitions, fields = survey.read(args.run, frames, read_player=False)
     if [name for name, _ in transitions[:3]] != ['M03', 'F05', 'F06']:
         raise Unresolved('unexpected_passage')
+    return field_inputs(survey, frames, fields, RUN[args.run][1], args.review_wing)
+
+
+def field_inputs(survey, frames, fields, west_end, review_wing=False):
     result = {}
     for name, samples in fields.items():
+        if not samples:
+            raise Unresolved('missing_map_samples')
         first = begin = samples[0].f
         # The lower screen and the arrow can be visible before the map title.
         # Only examine a contiguous bright prefix; do not roll through black.
-        while begin > first-10 and frames[begin-1, :, 256:].mean() > 95:
+        while begin > max(0, first-10) and frames[begin-1, :, 256:].mean() > 95:
             begin -= 1
-        end = samples[-1].f if name == 'F05' else RUN[args.run][1]
+        end = samples[-1].f if name == 'F05' else west_end
         if end > samples[-1].f:
             raise Unresolved('missing_video_tail')
         reader = PinReader(survey.assets, name)
@@ -56,7 +62,7 @@ def capture(args, survey, *, frames=None):
         if not any(c.pin for c in cues):
             raise Unresolved('no_rom_pin')
         spots = {s.f: s.spots for s in samples if s.spots and s.f <= end}
-        if args.review_wing and name == 'F06':
+        if review_wing and name == 'F06':
             # Same retrospective colour patch as first_hall --review-wing.
             spots.setdefault(1215, []).append(dict(id=88, segment=1215, x=15, y=55, bound=[88]))
         result[name] = cues, spots
@@ -108,7 +114,7 @@ def describe(path, cues, scale):
                 poses=[(p.x, p.z) for p in path.poses[1:]])
 
 
-def leg(args, model, cues, spots, assets, name, entry, origin, box):
+def leg(args, model, cues, spots, assets, name, entry, origin, box, *, probe_profiles=None):
     east = name == 'F05'
     scale = assets.configs[name]['scale']
     paths, stats = infer(cues, entry, scale, assets, biases=range(-128, 129, 32),
@@ -145,6 +151,13 @@ def leg(args, model, cues, spots, assets, name, entry, origin, box):
         previous = f
     report = dict(stats=stats, cues=[asdict(c) for c in cues], cuts=cuts,
                   paths=[describe(p, cues, scale) for p in paths], status='SUPPORTED' if rows else 'CONTRADICTION')
+    if not rows and probe_profiles is not None:
+        from .cut_probe import probe
+        try:
+            report['probe'] = probe(model, paths, lanes, previous, f, last_supported, options,
+                                    probe_profiles, box)
+        except Unresolved as e:
+            report['probe'] = dict(status='unresolved', reason=str(e))
     if not east and rows and bits_of(rows).bit_count() <= 32:
         report['tracks'] = [(i, *key) for key, i in tracks.items()]
         report['birth_support'] = birth_support(rows, tracks.values())
