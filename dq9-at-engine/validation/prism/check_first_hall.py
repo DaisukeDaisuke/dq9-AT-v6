@@ -98,6 +98,32 @@ def audit(data, tracks):
     return out
 
 
+def prefix_counts(data, tracks):
+    """Count clock cells per linked A,Z, not multiple copies of each lane.
+
+    The reviewed tracks are distinct. A later birth cannot explain the
+    earlier sighting, and the horizon contains at most three births.
+    """
+    result = []
+    wanted = [s for _, _, s in REVIEW]
+    for a, z in sorted({(link['A'], link['Z']) for link in data['links']}):
+        cases = [r for r in data['trials'] if r['Z'] == z]
+        if not cases or len(cases) != len({tuple(r['clock']) for r in cases}):
+            raise ValueError('missing or duplicate hall trial')
+        for trial in cases:
+            births = trial['births']
+            if len(births) > len(wanted) or any(b['f'] <= tracks[i][0][0]
+                                                for i, b in enumerate(births[1:])):
+                raise ValueError('birth order not forced by the sightings')
+        counts = [len(cases)]
+        for i, species in enumerate(wanted):
+            cases = [r for r in cases if len(r['births']) > i and
+                     r['births'][i]['f'] <= tracks[i][0][0] and r['births'][i]['species'] == species]
+            counts.append(len(cases))
+        result.append(dict(A=a, Z=z, counts=counts))
+    return result
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     for name in ('forecast', 'video', 'bank', 'out'):
@@ -110,7 +136,10 @@ def main():
     tracks, unassigned, later = observe(args.video, args.bank)
     rows = audit(data, tracks)
     print('reviewed, other', list(map(len, tracks)), [(f, h['species']) for f, h in unassigned])
-    for margin in (48, 64, 80):
+    prefixes = prefix_counts(data, tracks)
+    for item in prefixes:
+        print('joint species prefixes', item)
+    for margin in sorted({link['margin'] for link in data['links']}):
         subset = [r for r in rows if r['margin'] == margin]
         for key, test in [('species', lambda r: True), ('flat', lambda r: not any(r['misses'])),
                           ('yaw', lambda r: r['yaw']), ('yaw+33', lambda r: r['yaw'] and r['exact33']),
@@ -118,7 +147,7 @@ def main():
             keep = [r for r in subset if test(r)]
             print(margin, key, len(keep), sorted({r['A'] for r in keep}))
     args.out.write_text(json.dumps(dict(tracks=tracks, unassigned=unassigned, later=later,
-                                        rows=rows, certified=False)))
+                                        rows=rows, prefixes=prefixes, certified=False)))
 
 
 if __name__ == '__main__':

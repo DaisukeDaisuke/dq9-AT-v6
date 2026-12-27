@@ -32,11 +32,12 @@ from .seeded_passage import RUNS, SEEDS, Transfer, birth_support, bits_of, hando
 RUN = {'SaCQ': (605, 1285), 'Qi6': (84, 1279), 'xFM': (83, 1281)}
 
 
-def capture(args, survey):
+def capture(args, survey, *, frames=None):
     video, = args.videos.glob('*'+args.run+'*.mp4')
     if not video.stem.endswith('['+RUNS[args.run]+']'):
         raise ValueError('wrong recording ID')
-    frames = decode(args.videos, args.run)
+    if frames is None:
+        frames = decode(args.videos, args.run)
     transitions, fields = survey.read(args.run, frames, read_player=False)
     if [name for name, _ in transitions[:3]] != ['M03', 'F05', 'F06']:
         raise Unresolved('unexpected_passage')
@@ -198,7 +199,7 @@ def feedback(rows, report, terminal):
             cut['retrospective'] = {i: hex(bits) for i, bits in old.items()}
 
 
-def solve(args, assets, data):
+def solve(args, assets, data, *, continue_west=None):
     lower, _ = RUN[args.run]
     report = dict(video=RUNS[args.run], lower=lower, offline=True, certified=False,
                   width=args.width, beam=args.beam, anchor=args.anchor, review_wing=args.review_wing)
@@ -217,6 +218,8 @@ def solve(args, assets, data):
         if not rows or name == 'F06':
             if last:
                 feedback(last, report, name)
+            if rows and continue_west is not None:
+                report['exit'] = continue_west(model, rows, result, entry, box)
             break
         root = handoff(model, rows, atlas.load('F06').draws)
     return report
