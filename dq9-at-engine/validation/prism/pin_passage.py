@@ -121,7 +121,7 @@ def describe(path, cues, scale):
 
 
 def leg(args, model, cues, spots, assets, name, entry, origin, box, *, probe_profiles=None,
-        dag_edge=False, images=None, axes=None, geometry='all'):
+        dag_edge=False, images=None, axes=None, geometry='all', on_conflict=None):
     if dag_edge:
         from .dag_edge import bind_forecast, query, visible_by
         queries = []
@@ -162,6 +162,8 @@ def leg(args, model, cues, spots, assets, name, entry, origin, box, *, probe_pro
             if states:
                 following[i] = states
         before = list(rows)
+        if not following and on_conflict is not None:
+            on_conflict(rows, segments, options, forecast, f, previous, obs)
         if following:
             last_supported = following
         rows = following
