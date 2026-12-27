@@ -35,7 +35,7 @@ END = 2172
 LOADS = Path(__file__).resolve().parents[2]/'examples/shrine-loads.json'
 
 
-def west_exit(model, rows, walks, cut, box, samples, assets, fade):
+def west_exit(model, rows, walks, cut, box, samples, assets, fade, *, inspect_tail=None):
     """One join per surviving yaw lane. Project only at the map reset."""
     if cut != 1285 or any(s.spots for s in samples if s.f > cut):
         raise Unresolved('unexpected_west_tail')
@@ -64,6 +64,8 @@ def west_exit(model, rows, walks, cut, box, samples, assets, fade):
                     break
         else:
             raise Unresolved('missing_west_exit')
+        if inspect_tail is not None:
+            inspect_tail(model, bias, states, ticks, contact)
         tail, _ = model.join(states, ticks, walk.xyz, ())
         for (_, d), mask in cut_widths(tail).items():
             for a in numbers(mask):

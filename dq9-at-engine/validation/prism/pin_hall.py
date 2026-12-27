@@ -49,7 +49,8 @@ def tail_widths(ends):
     return widths
 
 
-def tail(model, rows, west, entry, box, cues, assets, fade, shift=0):
+def tail(model, rows, west, entry, box, cues, assets, fade, shift=0, *, inspect_tail=None,
+         cut_shift=0):
     """Retain each lane's last command, pose, clock and live monster slots."""
     cut = RUN[KEY][1]
     if west['cuts'][-1]['f'] != cut or cues[0].f != cut or cues[0].angle is None:
@@ -70,7 +71,17 @@ def tail(model, rows, west, entry, box, cues, assets, fade, shift=0):
         if (p.x, p.z) != tuple(path['poses'][-1]) or path['start']+len(path['commands'])-1 != cut:
             raise AssertionError('disconnected pin lane')
         bias = path['commands'][-1]-cues[0].angle
-        if not -128 <= bias+shift <= 128:
+        if cut_shift:
+            # SaCQ's last command at f1285 starts a fresh correction block.
+            # It was latched after movement; the f1285 field is unchanged.
+            prev = west['cues'][-2]
+            if prev['f'] != cut-1 or prev['angle'] is None:
+                raise Unresolved('missing_previous_angle')
+            bias += cut_shift
+            if abs(bias-(path['commands'][-2]-prev['angle'])) > 64:
+                continue
+            p = replace(p, target=(cues[0].angle+bias) % 0x6488)
+        if not -128 <= bias <= 128 or not -128 <= bias+shift <= 128:
             continue
         steps, contact, errors = [], None, []
         for c in cues[1:]:
@@ -99,13 +110,15 @@ def tail(model, rows, west, entry, box, cues, assets, fade, shift=0):
             raise Unresolved('west_tail_incomplete')
         if not errors or max(errors) > 3:
             raise Unresolved('west_pin_mismatch')
+        if inspect_tail is not None:
+            inspect_tail(model, lane, states, steps, contact)
         ends, _ = model.join(states, steps, now.xyz, ())
         widths = tail_widths(ends)
         if union(widths.values()) != union(s.bits for s in states.values()):
             raise Unresolved('lost_west_support')
         for a, d in sorted((a, d) for d, mask in widths.items() for a in numbers(mask)):
             result.append(dict(lane=lane, A=a, contact=contact, draws=d, end=a+d,
-                               shift=shift, max_marker_error=max(errors),
+                               shift=shift, cut_shift=cut_shift, max_marker_error=max(errors),
                                marker_misses=sum(e > 0 for e in errors), markers=len(errors)))
     return result
 

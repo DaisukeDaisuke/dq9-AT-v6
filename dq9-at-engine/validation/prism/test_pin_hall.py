@@ -3,7 +3,8 @@ import os
 from pathlib import Path
 import unittest
 
-from field import Field
+from field import Field, in_retention_box, length, project, sub
+from player.pin_motion import pixel
 from field_slide import Slide, Support, cut_widths
 from player.movement import Motion
 from reaction import load_behaviours
@@ -14,6 +15,27 @@ from .check_first_hall import prefix_counts
 from .first_hall import CUTS, DPAD, END, KEY, RUNS, SEEDS, forecast, start
 from .pin_chest import schedule
 from .pin_hall import tail_widths
+
+
+class WestBoundaries(unittest.TestCase):
+    """Local regression values from west_draws, not measured player truth."""
+
+    def test_retirement_before_last_attempt(self):
+        enemy = (-28539, 12288, -57156)
+        self.assertFalse(in_retention_box(enemy, (-8383, 9420, -159573)))
+        self.assertTrue(in_retention_box(enemy, (-8600, 9420, -159545)))
+
+    def test_same_pixel_opposite_segment_decision(self):
+        home = (-32768, 12288, -126976)
+        target = (-28672, 12288, -57344)
+        outside = (-8163, 9420, -159606)
+        inside = (-8188, 9420, -159604)
+        for point in (outside, inside):
+            self.assertEqual(tuple(pixel(v, 4096) for v in point[::2]), (-1, -38))
+        self.assertEqual(length(sub(outside, home)), 40968)
+        self.assertEqual(length(sub(inside, home)), 40951)
+        self.assertIsNone(project(outside, home, target))
+        self.assertEqual(project(inside, home, target), target)
 
 
 class ChestTiming(unittest.TestCase):
