@@ -96,7 +96,7 @@ def run_clip(args, row, survey, key, seed, models, atlas):
     row['origin'] = next(iter(fields))
     data = field_inputs(survey,frames,fields,west+540)
     axes = {}
-    if args.hybrid_edge:
+    if args.mode == 'hybrid':
         from .edge_axes import EdgeAxes
         for name, (_, spots) in data.items():
             axes[name] = EdgeAxes(frames[:,:,256:], spots)
@@ -113,7 +113,7 @@ def run_clip(args, row, survey, key, seed, models, atlas):
         entry, = (e for e in survey.assets.entries[name] if e['source']==src)
         box = atlas.walk_edges[name+'>'+dest]['exit_box_q12']
         rows,report,_ = leg(args,model,cues,spots,survey.assets,name,entry,root,box,
-                            probe_profiles=args.profiles, dag_edge=args.dag_edge or args.hybrid_edge,
+                            probe_profiles=args.profiles, dag_edge=args.dag_edge,
                             images=history.get(name), axes=axes.get(name))
         f = report['cuts'][-1]['f']
         row[name] = dict(status=report['status'], through=round(start+f/30,3),
@@ -131,7 +131,7 @@ def run_clip(args, row, survey, key, seed, models, atlas):
     row.update(status='SUPPORTED', count=current.bit_count(), current=list(numbers(current)))
 
 
-def main():
+def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     for name in ('rom','enc','dev','video','out'):
         p.add_argument(name,type=Path)
@@ -142,19 +142,31 @@ def main():
     p.add_argument('--window',type=int,default=60000)
     p.add_argument('--lower',type=int,default=0)
     mode = p.add_mutually_exclusive_group()
-    mode.add_argument('--probe',action='store_true',help='diagnose the first failed cut, never alter its status')
-    mode.add_argument('--dag-edge',action='store_true',help='query forecast supports before matching partial views')
-    mode.add_argument('--hybrid-edge',action='store_true',help='keep measurable edge axes using image correspondence and DAG feedback')
+    mode.add_argument('--hybrid-edge', dest='mode', action='store_const', const='hybrid',
+                      help='select measurable axes using image correspondence and DAG feedback (default)')
+    mode.add_argument('--dag-edge', dest='mode', action='store_const', const='dag',
+                      help='compare with the original DAG edge policy')
+    mode.add_argument('--legacy', dest='mode', action='store_const', const='legacy',
+                      help='compare with full position measurements even at the edges')
+    mode.add_argument('--probe', dest='mode', action='store_const', const='probe',
+                      help='run the legacy policy and diagnose the first failed cut')
+    p.set_defaults(mode='hybrid')
     p.add_argument('--edge-history',action='store_true',help='also test earlier visible patches in either edge mode')
-    args = p.parse_args()
-    if args.edge_history and not (args.dag_edge or args.hybrid_edge):
-        p.error('--edge-history requires --dag-edge or --hybrid-edge')
+    args = p.parse_args(argv)
+    args.dag_edge = args.mode in ('hybrid', 'dag')
+    if args.edge_history and not args.dag_edge:
+        p.error('--edge-history cannot be used with --legacy or --probe')
     args.maps = tuple(k for k in ROUTE if k in args.maps)
     args.width,args.beam,args.anchor = 8,48,48
-    args.profiles = ordinary_profiles(args.rom,0) if args.probe else None
     if (args.window<=0 or args.lower<0 or (args.index and args.fps is not None) or
             (args.seed is not None and not 0 <= args.seed < 1<<32)):
         p.error('invalid AT window or competing title sources')
+    return args
+
+
+def main():
+    args = parse_args()
+    args.profiles = ordinary_profiles(args.rom,0) if args.mode == 'probe' else None
     cv.setNumThreads(1)
     key,seed = recording(args.video,args.seed)
     scan = (json.loads(args.index.read_text()) if args.index else
@@ -163,11 +175,11 @@ def main():
             not set(ROUTE)<=set(scan['targets'])):
         p.error('wrong recording or missing route titles in index')
     result = dict(scan=scan, offline=True, certified=False, maps=args.maps, seed=seed,
-                  diagnostic_probe=args.probe,
+                  diagnostic_probe=args.mode == 'probe',
                   window=[args.lower,args.lower+args.window-1], passages=[])
-    if args.dag_edge or args.hybrid_edge:
+    if args.dag_edge:
         result.update(dag_edge=True, edge_history=args.edge_history)
-        if args.hybrid_edge:
+        if args.mode == 'hybrid':
             result['hybrid_edge'] = True
     args.out.parent.mkdir(parents=True,exist_ok=True)
     survey = Survey(args.rom,args.enc,args.dev)

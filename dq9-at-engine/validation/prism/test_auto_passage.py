@@ -1,4 +1,6 @@
 """No MP4, recording-specific time table, or supplied seed is needed here."""
+from contextlib import redirect_stderr
+from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -7,12 +9,26 @@ import numpy as np
 
 from field import Pose, Tick, Unresolved
 from player.pin_motion import Pose as Player
-from .auto_passage import confirm, recording, windows
+from .auto_passage import confirm, parse_args, recording, windows
 from .cut_probe import schedule
 from .map_index import visits
 
 
 class AutoPassage(unittest.TestCase):
+    def test_default_is_hybrid_and_comparison_modes_are_explicit(self):
+        inputs = ['rom', 'enc', 'dev', 'video', 'out']
+        self.assertEqual(parse_args(inputs), parse_args(inputs+['--hybrid-edge']))
+        for flags, mode, dag in [([], 'hybrid', True), (['--edge-history'], 'hybrid', True),
+                                 (['--dag-edge', '--edge-history'], 'dag', True),
+                                 (['--legacy'], 'legacy', False), (['--probe'], 'probe', False)]:
+            args = parse_args(inputs+flags)
+            self.assertEqual((args.mode, args.dag_edge), (mode, dag))
+            self.assertEqual(args.edge_history, '--edge-history' in flags)
+        for flags in (['--legacy', '--edge-history'], ['--probe', '--edge-history'],
+                      ['--hybrid-edge', '--dag-edge'], ['--legacy', '--dag-edge']):
+            with self.subTest(flags=flags), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                parse_args(inputs+flags)
+
     def test_read_right_edge_and_preserve_same_title(self):
         rng = np.random.default_rng(123)
         font = {c:rng.integers(0,2,(10,10),dtype=np.uint8) for c in '東西町地方'}

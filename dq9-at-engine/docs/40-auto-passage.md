@@ -4,6 +4,8 @@
 
 ## 使い方
 
+現在の既定は[ハイブリッド方式](40-hybrid-edge.md)。本章の旧方式だけを再現するには `--legacy`、当時の矛盾診断も行うには代わりに `--probe` を指定する。
+
 ```sh
 cd dq9-at-engine
 # 右上の全地名をROMと照合。出力は初回/最終検出秒、地名、対応する全キー、検出標本数。
@@ -12,7 +14,7 @@ python -B -m validation.prism.map_index "$ROM" "$VIDEO" "$OUT/maps.json"
 python -B -m validation.prism.map_index "$ROM" "$VIDEO" "$OUT/targets.json" --maps F05 F06 D04 D04M01 D04M02
 
 # 元MP4から一括実行。前2コマンドは不要。初期seedはAGENTS.mdの完全一致IDのみ自動。
-python -B -m validation.prism.auto_passage "$ROM" "$ENC_JSON" "$DIR" "$VIDEO" "$OUT/auto.json" --probe
+python -B -m validation.prism.auto_passage "$ROM" "$ENC_JSON" "$DIR" "$VIDEO" "$OUT/auto.json"
 # インデックスを再利用する場合のみ --index "$OUT/targets.json" を追加。
 # 別録画の絶対ATには --seed 0x... 。条件付きの入口範囲は --lower 0 --window 60000 。
 ```

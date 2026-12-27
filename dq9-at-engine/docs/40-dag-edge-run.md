@@ -1,5 +1,7 @@
 # DAGから画面端へ問い合わせる実装と20通過の比較
 
+現在の既定は[ハイブリッド方式](40-hybrid-edge.md)。以下の試験当時の「既定方式」は `--legacy` で再現する。
+
 基点 `3522584`。[予測の有限検算](40-dag-edge-query.md)をF05/F06の実録画経路に接続。**旧方式で8件あった矛盾は1件になったが、旧方式で通った12件の識別力は落ちた。** そこで既定動作は変更せず、`--dag-edge` で選択する。無解後の救済処理でも、両方式で少ない方を選ぶ方法でもない。
 
 ## 1. 映像を読む前に、DAGのどの差を質問できるか
@@ -59,7 +61,7 @@ SaCQの2例を元MP4から再計算。左奥はこの視点での `X-Z-` 仮説�
 
 ```bash
 run() { python -B -m validation.prism.auto_passage "$ROM" "$ENC_JSON" "$DIR" "$VIDEO" "$OUT/$1.json" --index "$INDEX" "${@:2}"; }
-run base
+run base --legacy
 run edge --dag-edge
 run history --dag-edge --edge-history
 # 以下の VIDEO は SaCQ。Cは窓先頭からの30Hz番号。
