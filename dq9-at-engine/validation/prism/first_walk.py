@@ -85,7 +85,7 @@ def movement_samples(samples, short_touch):
     return prefix + samples[head:], samples[head].f
 
 
-def measure(reader, frames, db, lut):
+def measure(reader, frames, db, lut, *, read_player=True):
     """Use title and map geometry together; never use a later sight early."""
     fields = {'F05': [], 'F06': []}
     active = None
@@ -114,13 +114,14 @@ def measure(reader, frames, db, lut):
             continue
         marker, spots = (), []
         if f % 3 == 0:
-            reg = register(top, reader.maps[active])
+            reg = register(top, reader.maps[active]) if read_player else None
             if reg and reg['markers']:
                 dx, dz = reg['shift']
                 marker = tuple((x-dx, z-dz) for x, z, _ in reg['markers'])
             row = bind.step(confirm.step(bottom, obs.step(f, bottom)))
             spots = [s for s in row['spots'] if s['bound']]
-        fields[active].append(Sample(f, ray(bottom), direction(bottom), marker, spots))
+        angle, old = (ray(bottom), direction(bottom)) if read_player else (None, None)
+        fields[active].append(Sample(f, angle, old, marker, spots))
     return transitions, fields
 
 
@@ -132,7 +133,7 @@ class Survey:
         self.colours = read_colours(rom, set().union(*self.db.values()))
         self.dev = Path(dev)
 
-    def read(self, key, frames):
+    def read(self, key, frames, *, read_player=True):
         keys = tuple(k for k in DEV if k != key)
         lut = dictionary(self.colours, train_frames(self.dev, keys))
-        return measure(self.reader, frames, self.db, lut)
+        return measure(self.reader, frames, self.db, lut, read_player=read_player)
