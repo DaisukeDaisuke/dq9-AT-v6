@@ -90,18 +90,22 @@ class Walk:
         return self.state.x, self.height, self.state.z
 
     def step(self, model, f, angle, bias, marker, cfg, tolerance):
-        # One explicitly conditional update schedule. Generation sees old
-        # position and yaw. The next command does not turn this tick's trials.
-        before = Pose(self.xyz, model.target_facing(self.state.yaw), self.home)
-        self.state = model.motion.step(self.state, self.goal, 2)
-        self.goal = (angle+bias) % TAU
-        self.home = holds(model.nodes, self.xyz, self.home, 'global')
+        tick = self.command(model, f, (angle+bias) % TAU)
         if marker:
             x, z = [o+q(v, cfg['scale']) for o, v in zip(cfg['origin'], self.xyz[::2])]
             dx, dz = marker['shift']
             self.compatible &= any(max(abs(mx-dx-x), abs(mz-dz-z)) <= tolerance
                                    for mx, mz, _ in marker['markers'])
-        return Tick(f, self.xyz, model.target_facing(self.state.yaw), self.home, 1, before=before)
+        return tick
+
+    def command(self, model, f, goal, *, ticks=2, ms=33):
+        """Latch a known command. None is explicit release, not a missing ray."""
+        before = Pose(self.xyz, model.target_facing(self.state.yaw), self.home)
+        self.state = model.motion.step(self.state, self.goal, ticks)
+        self.goal = goal
+        self.home = holds(model.nodes, self.xyz, self.home, 'global')
+        return Tick(f, self.xyz, model.target_facing(self.state.yaw), self.home, 1,
+                    true_ms=ms, effective_ms=ms, ticks=ticks, before=before)
 
 
 def diagnose(model, previous, segments, f, obs):
