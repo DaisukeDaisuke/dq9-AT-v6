@@ -153,9 +153,13 @@ def leg(args, model, cues, spots, assets, name, entry, origin, box, *, probe_pro
                   paths=[describe(p, cues, scale) for p in paths], status='SUPPORTED' if rows else 'CONTRADICTION')
     if not rows and probe_profiles is not None:
         from .cut_probe import probe
+        from .cut_residual import explain
         try:
             report['probe'] = probe(model, paths, lanes, previous, f, last_supported, options,
                                     probe_profiles, box)
+            if report['probe']['status'] == 'local_only' and spots.get(f):
+                report['probe']['residual'] = explain(model, lanes, previous, f, last_supported,
+                                                      options, spots, tracks, args.anchor)
         except Unresolved as e:
             report['probe'] = dict(status='unresolved', reason=str(e))
     if not east and rows and bits_of(rows).bit_count() <= 32:
