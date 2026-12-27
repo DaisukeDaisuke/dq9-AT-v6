@@ -24,8 +24,11 @@ python -B -m validation.prism.run ROM ENC_JSON DIR OUT/rgb --hold --leave-run-ou
 ## Optional DAG edge experiments (F05/F06)
 
 For the full-video AT comparison, use `python -B -m validation.prism.auto_passage --help`.
-`--dag-edge` queries the previous cut before committing a partial view. `--edge-history`
-additionally tests a delayed visibility deadline from earlier pixels. Neither is the default.
+`--dag-edge` queries the previous cut before committing a partial view. Alternatively,
+`--hybrid-edge` uses the same history DAG but selects numeric X/Z constraints independently
+from the visible anchor interval and local patch motion. It keeps X and `span` together.
+Both modes leave central measurements intact and accept `--edge-history` for a separate
+delayed visibility deadline. None is the default. See the [hybrid comparison](../../docs/40-hybrid-edge.md).
 `python -B -m validation.prism.edge_preview --help` runs a separate F06 forecast with both
 screens truncated before pose inference. See [inputs, results and limitations](../../docs/40-dag-edge-run.md).
 

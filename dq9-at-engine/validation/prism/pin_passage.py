@@ -115,7 +115,7 @@ def describe(path, cues, scale):
 
 
 def leg(args, model, cues, spots, assets, name, entry, origin, box, *, probe_profiles=None,
-        dag_edge=False, images=None):
+        dag_edge=False, images=None, axes=None):
     if dag_edge:
         from .dag_edge import bind_forecast, query, visible_by
         queries = []
@@ -142,7 +142,7 @@ def leg(args, model, cues, spots, assets, name, entry, origin, box, *, probe_pro
         forecast = None
         if dag_edge:
             obs, deadlines, plan, forecast = query(model, rows, segments, previous, f, obs,
-                                                    spots.get(f, ()), images)
+                                                    spots.get(f, ()), images, axes=axes)
         options = interpretations([obs], f, model.budget)
         if dag_edge:
             options = visible_by(options, deadlines)

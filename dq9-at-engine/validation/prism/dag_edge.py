@@ -79,7 +79,7 @@ class Question:
                     location=union(masks.values()).bit_count())
 
 
-def query(model, rows, segments, previous, f, obs, spots, images=None):
+def query(model, rows, segments, previous, f, obs, spots, images=None, *, axes=None):
     """Use the same predecessor cuts for planning and the eventual joint join.
 
     No forecast of a free-AT field on first acquisition. On later cuts extend
@@ -114,11 +114,11 @@ def query(model, rows, segments, previous, f, obs, spots, images=None):
     for j, q in requests.items():
         o, s = obs[j], spots[j]
         report = q.report()
-        # If a quadrant isolates one birth site, use that coarse location.
-        # Even when colour is already known, a missing body can shift the
-        # peak across the transverse axis. A site is NOT an actor identity:
-        # still require the full joint match, including on a repeated track.
-        if (planned[j] != o and len(q.by_site) == 1 and
+        # In hybrid mode a unique birth site is not a reason to discard
+        # measurable position. Central observations always keep the old box.
+        if axes is not None and planned[j] != o:
+            planned[j], mode, report['evidence'] = axes.select(f, s, o, q.obs)
+        elif (planned[j] != o and len(q.by_site) == 1 and
                 q.obs.relative[:2] != FREE[:2] and q.obs.relative[2:] != FREE[2:]):
             planned[j] = q.obs
             mode = 'quadrant'
