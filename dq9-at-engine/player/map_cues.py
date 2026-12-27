@@ -58,9 +58,11 @@ class PinReader:
         return (x+u-self.origin[0], z+v-self.origin[1]), (dx, dz)
 
 
-def touch(bottom):
-    """Fit the cyan connected shaft near the player, including short strokes."""
-    b, g, r = cv.split(bottom[12:190, 27:229].astype(np.int16))
+def touch(bottom, *, shaft=None, origin=(128,107)):
+    """Fit the cyan shaft; optionally mark just its accepted connected pixels."""
+    ox, oz = origin
+    left, top = max(0, ox-101), max(0, oz-95)
+    b, g, r = cv.split(bottom[top:oz+83, left:ox+101].astype(np.int16))
     blue = ((b > 175) & (b-r > 104) & (g-r > 48) & (b-g > 20)).astype('uint8')
     count, labels, stats, _ = cv.connectedComponentsWithStats(blue)
     for i in sorted(range(1, count), key=lambda j: -stats[j, 4]):
@@ -70,7 +72,8 @@ def touch(bottom):
         if max(w, h) < 10:
             continue
         rows, cols = np.nonzero(labels[y:y+h, x:x+w] == i)
-        points = np.column_stack((cols+x-101, rows+y-95)).astype('f')
+        px, py = cols+x+left-ox, rows+y+top-oz
+        points = np.column_stack((px, py)).astype('f')
         if np.min(np.sum(points**2, axis=1)) > 17**2:
             continue
         ax, az, cx, cz = cv.fitLine(points, cv.DIST_L2, 0, .01, .01).ravel()
@@ -90,10 +93,14 @@ def touch(bottom):
             continue
         if np.max(np.diff(np.sort(s))) > 4:
             continue
+        if shaft is not None:
+            # A wing may touch the same component. Only flag the fitted line.
+            line = np.abs((px-cx)*az-(py-cz)*ax) < 4
+            shaft[py[line]+oz, px[line]+ox] = True
         return round(atan2(ax, az)*4096) % 0x6488
     return None
 
 
-def read_cues(frames, indices, reader):
-    return [Cue(f, *reader.locate(frames[f, :, :256]), touch(frames[f, :, 256:]))
+def read_cues(frames, indices, reader, *, origin=(128,107)):
+    return [Cue(f, *reader.locate(frames[f, :, :256]), touch(frames[f, :, 256:], origin=origin))
             for f in indices]

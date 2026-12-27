@@ -132,13 +132,15 @@ def continue_route(args, row, survey, atlas, models, rows, report, entry, box, m
     frames = decode(args.video, start + offset // 30, start + offset // 30 + 35)
     route, points = hall_frames(survey, frames, cut - offset)
     info = row["hall"] = dict(route=[(k, f + offset) for k, f in route])
-    cues = read_cues(frames, range(cut - offset, route[0][1]), PinReader(survey.assets, "F06"))
+    cues = read_cues(frames, range(cut - offset, route[0][1]), PinReader(survey.assets, "F06"),
+                     origin=args.touch_origin)
     cues = [replace(c, f=c.f + offset) for c in cues]
     if cues[0].angle != report["cues"][-1]["angle"]:
         raise Unresolved("discontinuous_west_decode")
     exits = {}
     info["contacts"] = tail(
-        models["F06"], rows, report, entry, box, cues, survey.assets, 8, exit_states=exits
+        models["F06"], rows, report, entry, box, cues, survey.assets, 8, exit_states=exits,
+        party_size=args.party_size
     )
     if not exits or set(exits) != set(rows):
         raise Unresolved("missing_exit_lane")
@@ -153,7 +155,8 @@ def continue_route(args, row, survey, atlas, models, rows, report, entry, box, m
     (target,) = (e for e in survey.assets.entries["D04M02"] if e["source"] == "D04M01")
     paths = proposals(survey.assets, points, max(events), target, args)
     # Absolute frame labels across maps, including the deferred birth reads.
-    lanes = {i: ticks(model, replace(p, start=p.start + offset), target, None) for i, p in enumerate(paths)}
+    lanes = {i: ticks(model, replace(p, start=p.start + offset), target, None, party_size=args.party_size)
+             for i, p in enumerate(paths)}
     rows = {
         i: {Field(clock=c): root for c, _ in clock_cells(model.groups, [33] * len(seq))}
         for i, seq in lanes.items()

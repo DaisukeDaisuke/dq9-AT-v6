@@ -14,6 +14,7 @@ import cv2 as cv
 from field import Pose as FieldPose, Tick, Unresolved
 from field_slide import Slide
 from map_load import MapLoads
+from player.follow_trail import Formation
 from player.map_cues import PinReader, read_cues
 from player.pin_motion import Pose, advance, pixel
 from player.movement import Motion
@@ -50,7 +51,7 @@ def tail_widths(ends):
 
 
 def tail(model, rows, west, entry, box, cues, assets, fade, shift=0, *, inspect_tail=None,
-         cut_shift=0, exit_states=None):
+         cut_shift=0, exit_states=None, party_size=1):
     """Retain each lane's last command, pose, clock and live monster slots.
 
     The separate shift experiments are specific to the original SaCQ cut.
@@ -72,8 +73,10 @@ def tail(model, rows, west, entry, box, cues, assets, fade, shift=0, *, inspect_
     for lane, states in rows.items():
         path = west['paths'][lane]
         p = Pose.entrance(entry)
+        formation = Formation(entry, party_size, model.motion)
         for command in path['commands']:
             p = advance(p, command, assets.sincos)
+            formation.step(p)
         if (p.x, p.z) != tuple(path['poses'][-1]) or path['start']+len(path['commands'])-1 != cut:
             raise AssertionError('disconnected pin lane')
         bias = (path['commands'][-1]-cues[0].angle+0x3244) % 0x6488-0x3244
@@ -102,8 +105,8 @@ def tail(model, rows, west, entry, box, cues, assets, fade, shift=0, *, inspect_
             command = assets.dpad[0] if c.angle is None else c.angle+correction
             p = advance(p, command if contact is None else None, assets.sincos)
             now = field_pose(p)
-            steps.append(Tick(c.f, now.xyz, now.facing, now.home, 1,
-                              generate=contact is None, before=old))
+            tick = Tick(c.f, now.xyz, now.facing, now.home, 1, generate=contact is None, before=old)
+            steps.append(formation.attach(tick, p))
             if contact is None:
                 if c.pin is not None:
                     errors.append(max(abs(pixel(v, scale)-m) for v, m in zip((p.x, p.z), c.pin)))

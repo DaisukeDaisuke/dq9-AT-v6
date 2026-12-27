@@ -95,7 +95,9 @@ def main():
     args = parser.parse_args()
     args.width, args.beam, args.anchor = 8, 48, 48
     reference = json.loads(args.report.read_text())
-    key, seed = recording(args.video, None)
+    key, seed = recording(args.video, reference['seed'])
+    args.party_size = reference.get('party_size', 1)
+    origin = reference.get('touch_origin', (128,107))
     if (
         not reference.get("hybrid_edge")
         or reference.get("edge_history")
@@ -127,9 +129,11 @@ def main():
             route, fields = survey.read(key, frames, read_player=False, selected=("F05",))
             west, town = confirm(route, start, anchor)
             entry, evidence = identify(survey, frames, dict(route)["F05"], town)
-            cues, spots = field_inputs(survey, frames, fields, west + 540, landing=evidence.get("landing"))[
-                "F05"
-            ]
+            cues, spots = field_inputs(survey, frames, fields, west + 540, landing=evidence.get("landing"),
+                                       origin=origin)['F05']
+            if args.party_size > 1:
+                from .party_spots import measured
+                spots = measured(spots, row['F05']['possible_companions'])
             axes = EdgeAxes(frames[:, :, 256:], spots)
             failure = {}
 
@@ -149,6 +153,7 @@ def main():
                 dag_edge=True,
                 axes=axes,
                 on_conflict=diagnose,
+                cadence={int(f):k for f,k in row['entry'].get('cadence',{}).items()},
             )
             if rows or not failure or [[c["f"], c["count"]] for c in fit["cuts"]] != row["F05"]["cuts"]:
                 raise AssertionError(f"changed baseline {start}")

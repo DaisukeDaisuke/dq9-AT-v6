@@ -57,6 +57,9 @@ def report(out):
         hall_supported=0,
         west_before_hall=0,
         west_after_hall=0,
+        axis_retries=0,
+        retry_west_supported=0,
+        retry_hall_supported=0,
         controls=0,
         control_west_supported=0,
         control_hall_supported=0,
@@ -100,6 +103,13 @@ def report(out):
                 p.get("failed", p.get("reason", "")),
                 result,
             )
+            if "axis_retry" in p:
+                trial = p['axis_retry']
+                later = trial.get('hall', {})
+                totals['axis_retries'] += 1
+                totals['retry_west_supported'] += trial['status'] == 'SUPPORTED'
+                totals['retry_hall_supported'] += later.get('status') == 'SUPPORTED'
+                print('  conditional:', trial.get('count',trial['status']), later.get('status','not reached'))
             if "first_position_control" in p:
                 control = p["first_position_control"]
                 later = control.get("hall", {})

@@ -82,12 +82,63 @@ def section(exe, rom, archive, out, refs, start, replay):
         yield row
 
 
+def export_video(folder):
+    """Image-only input to PRISM, starting at v5 frame 87001. No oracle data."""
+    cmd = [
+        "ffmpeg",
+        "-nostdin",
+        "-n",
+        "-v",
+        "error",
+        "-f",
+        "rawvideo",
+        "-video_size",
+        "256x384",
+        "-pixel_format",
+        "rgb24",
+        "-framerate",
+        "60",
+        "-i",
+        "pipe:0",
+        "-an",
+        "-vf",
+        "split=2[t][b];[t]crop=256:192:0:0[top];[b]crop=256:192:0:192[bottom];[top][bottom]hstack",
+        "-pix_fmt",
+        "yuv420p",
+        "-threads",
+        "4",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "14",
+        "-movflags",
+        "+faststart",
+        folder / "route-v5.mp4",
+    ]
+    header = b"P6\n256 384\n255\n"
+    with subprocess.Popen(cmd, stdin=subprocess.PIPE) as proc:
+        with proc.stdin as stream:
+            for start in range(87000, 102000, 3000):
+                for f in range(start + 1, start + 3001):
+                    data = (folder / f"v5-{start}/frame-{f:06d}.ppm").read_bytes()
+                    if not data.startswith(header) or len(data) != 294927:
+                        raise ValueError(f"bad PPM at {f}")
+                    stream.write(data[len(header) :])
+        if proc.wait():
+            raise RuntimeError("video encoding failed")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("exe", "rom", "movie", "dst", "archive", "out"):
         parser.add_argument(name, type=lambda s: Path(s).resolve())
     parser.add_argument(
         "--replay", action="store_true", help="capture into new directories instead of checking"
+    )
+    parser.add_argument(
+        "--export-video", action="store_true", help="also create route-v5.mp4 from verified images"
     )
     args = parser.parse_args()
     args.out.mkdir(exist_ok=True, parents=True)
@@ -114,6 +165,8 @@ def main():
             [r["frame"] for r in records(args.out / f"v5-{start}/calls.jsonl")],
             flush=True,
         )
+    if args.export_video:
+        export_video(args.out)
 
 
 if __name__ == "__main__":

@@ -99,9 +99,13 @@ def run_clip(args, row, survey, key, seed, models, atlas, *, review=None):
         raise Unresolved('missing_seed')
     row['origin'] = next(iter(fields))
     beam = row.get('entry', {}).get('landing')
-    data = field_inputs(survey,frames,fields,west+540,landing=beam)
+    data = field_inputs(survey,frames,fields,west+540,landing=beam,origin=args.touch_origin)
     if beam is not None:
         row['entry']['motion_from'] = data['F05'][0][0].f
+    if args.east_display_clock:
+        from .display_clock import read
+        cues = data['F05'][0]
+        row['entry']['cadence'] = read(args.video, start, cues[0].f, cues[-1].f)
     axes = {}
     if args.mode == 'hybrid':
         from .edge_axes import EdgeAxes
@@ -114,18 +118,25 @@ def run_clip(args, row, survey, key, seed, models, atlas, *, review=None):
             history[name] = EdgeHistory(frames[:,:,256:], samples[0].f)
     del frames
     solve_fields(args, row, survey, models, atlas, data, axes, history, review, args.east_first)
-    if (args.hall_bank and not args.east_first and args.mode == 'hybrid' and review is None
-            and row.get('failed') == 'F05'):
-        # The old first-position control is not a rescue of the strict fit.
-        # Keep it separate, with the same ROM entry, seed, window and images.
-        trial = row['first_position_control'] = {k:row[k] for k in ('window','entry','origin')}
+    if (not args.east_first and not args.town_only and args.mode == 'hybrid' and review is None
+            and row.get('failed') == 'F05' and (not args.strict_east or args.hall_bank)):
+        # Keep the strict failure. The conditional pass may need to go back
+        # before the failed update if a touch ray was bound to a prior spot.
+        label = 'first_position_control' if args.strict_east else 'axis_retry'
+        trial = row[label] = {k:row[k] for k in ('window','entry','origin')}
+        retry = None
+        if not args.strict_east:
+            from .axis_retry import AxisRetry
+            trial.update(conditional=True, measurements=[])
+            retry = AxisRetry(axes['F05'].frames, trial['measurements'], origin=args.touch_origin)
         try:
-            solve_fields(args, trial, survey, models, atlas, data, axes, history, None, True)
+            solve_fields(args, trial, survey, models, atlas, data, axes, history, None,
+                         args.strict_east, axis_retry=retry)
         except Unresolved as exc:
             trial.update(status='UNRESOLVED', reason=str(exc))
 
 
-def solve_fields(args, row, survey, models, atlas, data, axes, history, review, east_first):
+def solve_fields(args, row, survey, models, atlas, data, axes, history, review, east_first, *, axis_retry=None):
     start = row['window'][0]
     root = Support(((1<<args.window)-1)<<args.lower)
     for name, (cues,spots) in data.items():
@@ -139,12 +150,20 @@ def solve_fields(args, row, survey, models, atlas, data, axes, history, review, 
         rows,report,last = leg(args,model,cues,spots,survey.assets,name,entry,root,box,
                             probe_profiles=args.profiles, dag_edge=args.dag_edge,
                             images=history.get(name), axes=axes.get(name),
-                            geometry='first' if name == 'F05' and east_first else 'all')
+                            geometry='first' if name == 'F05' and east_first else 'all',
+                            axis_retry=axis_retry if name == 'F05' else None,
+                            cadence=row['entry'].get('cadence') if name == 'F05' else None)
         f = report['cuts'][-1]['f']
         row[name] = dict(status=report['status'], through=round(start+f/30,3),
                          cuts=[(c['f'], c['count']) for c in report['cuts']])
+        if args.save_support:
+            row[name]['cut_support'] = [c['bits'] for c in report['cuts']]
         if 'queries' in report:
             row[name]['queries'] = report['queries']
+        if args.party_size > 1:
+            from .party_spots import measured
+            row[name]['possible_companions'] = report['stats']['possible_companions']
+            spots = measured(spots, row[name]['possible_companions'])
         if not rows:
             row.update(status='CONTRADICTION', failed=name)
             if last:
@@ -191,6 +210,8 @@ def parse_args(argv=None):
         p.add_argument(name,type=Path)
     p.add_argument('--maps',nargs='+',choices=ROUTE,default=ROUTE)
     p.add_argument('--hall-bank',type=Path,help='continue both fields to D04M02 with a ROM template bank')
+    p.add_argument('--strict-east', action='store_true',
+                   help='disable conditional axis retries; restore the old hall first-position control')
     p.add_argument('--east-first', action='store_true',
                    help='sensitivity control: first position per eastern fragment; keep species and survival')
     p.add_argument('--town-only', action='store_true',
@@ -198,6 +219,13 @@ def parse_args(argv=None):
     p.add_argument('--index',type=Path,help='optional cached output of map_index on this video')
     p.add_argument('--fps',type=float,help='dense title scan instead of key pictures')
     p.add_argument('--seed',type=lambda s:int(s,0),help='required for AT on unknown recordings')
+    p.add_argument('--save-support',action='store_true',help='export each cut mask for separate validation')
+    p.add_argument('--east-display-clock',action='store_true',
+                   help='test sustained three-picture intervals on a 60 Hz east recording')
+    p.add_argument('--party-size',type=int,choices=range(1,5),default=1,
+                   help='ordinary linked party on one console (experimental, default solo)')
+    p.add_argument('--touch-origin',type=int,nargs=2,metavar=('X','Y'),default=(128,107),
+                   help='centre of the blue input ring on the 256x192 lower screen')
     p.add_argument('--window',type=int,default=60000)
     p.add_argument('--lower',type=int,default=0)
     mode = p.add_mutually_exclusive_group()
@@ -213,6 +241,12 @@ def parse_args(argv=None):
     p.add_argument('--edge-history',action='store_true',help='also test earlier visible patches in either edge mode')
     p.add_argument('--no-requery', action='store_true', help='compare with the first-pass hybrid result only')
     args = p.parse_args(argv)
+    if not (0 <= args.touch_origin[0] < 256 and 0 <= args.touch_origin[1] < 192):
+        p.error('touch origin outside the lower screen')
+    if args.east_display_clock and ('F05' not in args.maps or args.town_only or args.mode=='probe'):
+        p.error('--east-display-clock requires eastern motion without legacy timing probes')
+    if args.party_size > 1 and args.mode == 'probe':
+        p.error('legacy timing probes require solo motion')
     args.dag_edge = args.mode in ('hybrid', 'dag')
     args.requery = args.mode == 'hybrid' and 'F06' in args.maps and not args.no_requery
     if args.no_requery and args.mode != 'hybrid':
@@ -220,6 +254,8 @@ def parse_args(argv=None):
     if args.edge_history and not args.dag_edge:
         p.error('--edge-history cannot be used with --legacy or --probe')
     args.maps = tuple(k for k in ROUTE if k in args.maps)
+    if args.strict_east and args.east_first:
+        p.error('--strict-east and --east-first are mutually exclusive')
     if args.east_first and ('F05' not in args.maps or args.town_only or args.mode != 'hybrid'):
         p.error('--east-first requires hybrid east inference')
     if args.hall_bank and (args.maps != ROUTE or args.town_only):
@@ -245,6 +281,8 @@ def main(*, review=None):
         raise SystemExit('wrong recording or missing route titles in index')
     result = dict(scan=scan, offline=True, certified=False, maps=args.maps, seed=seed,
                   diagnostic_probe=args.mode == 'probe', town_only=args.town_only, east_first=args.east_first,
+                  strict_east=args.strict_east, party_size=args.party_size, touch_origin=args.touch_origin,
+                  east_display_clock=args.east_display_clock,
                   window=[args.lower,args.lower+args.window-1], passages=[])
     if args.dag_edge:
         result.update(dag_edge=True, edge_history=args.edge_history)
@@ -279,14 +317,15 @@ def main(*, review=None):
         result['passages'].append(row)
         print(window,row['status'],row.get('count',row.get('reason',row.get('failed'))),
               row['seconds'],flush=True)
-        for label, result in [('main', row), ('first_position_control', row.get('first_position_control'))]:
-            if not result:
+        for label in ('main', 'axis_retry', 'first_position_control'):
+            branch = row if label == 'main' else row.get(label)
+            if not branch:
                 continue
             if label != 'main':
-                print(label, result['status'], result.get('count',result.get('failed',result.get('reason'))),
+                print(label, branch['status'], branch.get('count',branch.get('failed',branch.get('reason'))),
                       flush=True)
-            if 'hall' in result:
-                hall = result['hall']
+            if 'hall' in branch:
+                hall = branch['hall']
                 print(label, 'D04M02', hall['status'], hall.get('count',hall.get('reason')),flush=True)
     args.out.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n')
 

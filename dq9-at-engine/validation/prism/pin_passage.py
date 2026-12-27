@@ -16,6 +16,7 @@ from field import Field, Pose, Tick, Unresolved
 from field_slide import Slide, Support
 from map_load import MapLoads
 from micro_slide import interpretations
+from player.follow_trail import Formation
 from player.map_cues import PinReader, read_cues, touch
 from player.pin_motion import advance, infer, pixel
 from player.movement import Motion  # enemy movement only
@@ -44,7 +45,7 @@ def capture(args, survey, *, frames=None):
     return field_inputs(survey, frames, fields, RUN[args.run][1], args.review_wing)
 
 
-def field_inputs(survey, frames, fields, west_end, review_wing=False, *, landing=None):
+def field_inputs(survey, frames, fields, west_end, review_wing=False, *, landing=None, origin=(128,107)):
     result = {}
     for name, samples in fields.items():
         if not samples:
@@ -58,13 +59,13 @@ def field_inputs(survey, frames, fields, west_end, review_wing=False, *, landing
             # Zoom can expose a continuous stroke before the ten-frame
             # pre-title window. Do not take the cyan beam itself as a ray.
             while (begin > landing+10 and frames[begin-1, :, 256:].mean() > 95
-                   and touch(frames[begin-1, :, 256:]) is not None):
+                   and touch(frames[begin-1, :, 256:], origin=origin) is not None):
                 begin -= 1
         end = samples[-1].f if name == 'F05' else west_end
         if end > samples[-1].f:
             raise Unresolved('missing_video_tail')
         reader = PinReader(survey.assets, name)
-        cues = read_cues(frames, range(begin, end+1), reader)
+        cues = read_cues(frames, range(begin, end+1), reader, origin=origin)
         if not any(c.pin for c in cues):
             raise Unresolved('no_rom_pin')
         spots = {s.f: s.spots for s in samples if s.spots and s.f <= end}
@@ -75,7 +76,7 @@ def field_inputs(survey, frames, fields, west_end, review_wing=False, *, landing
     return result
 
 
-def ticks(model, path, entry, exit_box):
+def ticks(model, path, entry, exit_box, *, party_size=1, cadence=None):
     """Attach generation poses without changing the proposed trajectory."""
     height = entry['raw'][1]
     home = min(range(len(model.nodes)), key=lambda n: sum((a-b)**2 for a, b in
@@ -87,6 +88,7 @@ def ticks(model, path, entry, exit_box):
     def pose(p, index):
         return Pose(position(p), model.target_facing(p.yaw), index)
 
+    formation = Formation(entry, party_size, model.motion)
     previous = pose(path.poses[0], home)
     seq = {}
     after = path.poses[1:]
@@ -94,6 +96,10 @@ def ticks(model, path, entry, exit_box):
         for _ in range(8):  # same old-actor tail; no generation after contact
             after += (advance(after[-1], None, model.motion.table),)
     for f, p in enumerate(after, path.start):
+        active = path.contact is None or f <= path.contact
+        k = cadence.get(f,2) if active and cadence else 2
+        if not k:
+            continue
         xyz = position(p)
         if exit_box is not None and path.contact is None and all(lo <= v <= hi for (lo, hi), v in zip(exit_box, xyz, strict=True)):
             raise Unresolved('unexpected_west_exit')
@@ -101,8 +107,10 @@ def ticks(model, path, entry, exit_box):
         home = min(range(len(model.nodes)), key=lambda n: sum(abs(a-b) for a, b in
                    zip(model.nodes[n]['xyz'], point, strict=True)))
         current = pose(p, home)
-        seq[f] = Tick(f, xyz, current.facing, home, 1, before=previous,
-                      generate=path.contact is None or f <= path.contact)
+        ms = 50 if k == 3 else 33
+        tick = Tick(f, xyz, current.facing, home, 1, before=previous, generate=active,
+                    ticks=k, true_ms=ms, effective_ms=ms)
+        seq[f] = formation.attach(tick, p)
         previous = current
     return seq
 
@@ -121,20 +129,26 @@ def describe(path, cues, scale):
 
 
 def leg(args, model, cues, spots, assets, name, entry, origin, box, *, probe_profiles=None,
-        dag_edge=False, images=None, axes=None, geometry='all', on_conflict=None):
+        dag_edge=False, images=None, axes=None, geometry='all', on_conflict=None, axis_retry=None,
+        cadence=None):
     if dag_edge:
         from .dag_edge import bind_forecast, query, visible_by
         queries = []
     east = name == 'F05'
     scale = assets.configs[name]['scale']
     paths, stats = infer(cues, entry, scale, assets, biases=range(-128, 129, 32),
-                         beam=args.beam, width=args.width, exit_box=box if east else None)
+                         beam=args.beam, width=args.width, exit_box=box if east else None, cadence=cadence)
     if not paths:
         raise Unresolved('no_ranked_exit_path')
-    lanes = {i: ticks(model, p, entry, box) for i, p in enumerate(paths)}
+    size = getattr(args,'party_size',1)
+    lanes = {i: ticks(model, p, entry, box, party_size=size, cadence=cadence) for i, p in enumerate(paths)}
+    if size > 1:
+        from .party_spots import companions, measured
+        stats['possible_companions'] = companions(spots, lanes, size)
+        spots = measured(spots, stats['possible_companions'])
     if not spots or min(spots) < max(p.start for p in paths) or max(spots) > min(map(max, lanes.values())):
         raise Unresolved('sighting_outside_motion')
-    rows = {i: {Field(clock=c): origin for c, _ in clock_cells(model.groups, [33]*len(seq))}
+    rows = {i: {Field(clock=c): origin for c, _ in clock_cells(model.groups, [t.true_ms for t in seq.values()])}
             for i, seq in lanes.items()}
     cuts, tracks = [], {}
     previous, last_supported = -1, {}
@@ -145,29 +159,45 @@ def leg(args, model, cues, spots, assets, name, entry, origin, box, *, probe_pro
         segments = {i:[t for k,t in lanes[i].items() if previous < k <= f] for i in rows}
         if not all(segments.values()):
             raise Unresolved('empty_segment')
-        forecast = None
+        forecast = plan = None
         if dag_edge:
             obs, deadlines, plan, forecast = query(model, rows, segments, previous, f, obs,
                                                     spots.get(f, ()), images, axes=axes)
         options = interpretations([obs], f, model.budget)
         if dag_edge:
             options = visible_by(options, deadlines)
-        following = {}
-        for i, parents in rows.items():
-            seq = segments[i]
-            if forecast is None:
-                states = update(model, parents, seq, options)
-            else:
-                states = bind_forecast(model, forecast[i], seq[-1].xyz, options)
-            if states:
-                following[i] = states
+        def advance_cut(cases):
+            following = {}
+            for i, parents in rows.items():
+                seq = segments[i]
+                if forecast is None:
+                    states = update(model, parents, seq, cases)
+                else:
+                    states = bind_forecast(model, forecast[i], seq[-1].xyz, cases)
+                if states:
+                    following[i] = states
+            return following
+
+        if axis_retry is not None:
+            measured = axis_retry.measure(f, spots.get(f, ()), obs, options)
+            if plan and measured != options:
+                plan['position_changed'] = True
+            options = measured
+        following = advance_cut(options)
+        if not following and axis_retry is not None:
+            following = axis_retry.retry(f, obs, options, advance_cut, model.budget)
+            if plan:
+                plan['position_changed'] = True
         before = list(rows)
         if not following and on_conflict is not None:
             on_conflict(rows, segments, options, forecast, f, previous, obs)
         if following:
             last_supported = following
         rows = following
-        cuts.append(dict(f=f, prior=before, lanes=list(rows), **summary(bits_of(rows))))
+        bits = bits_of(rows)
+        cuts.append(dict(f=f, prior=before, lanes=list(rows), **summary(bits)))
+        if getattr(args,'save_support',False):
+            cuts[-1]['bits'] = hex(bits)
         if dag_edge and plan:
             queries.append(dict(plan, after=cuts[-1]['count']))
         if not rows:

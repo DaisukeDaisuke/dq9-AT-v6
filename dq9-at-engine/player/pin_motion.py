@@ -55,21 +55,21 @@ class Pose:
         return cls(entry['raw'][0], entry['raw'][2], yaw, 0, yaw, False)
 
 
-def advance(p, command, table, ticks=2):
+def advance(p, command, table, ticks=2, *, speed_limit=SPEED):
     """020332ac -> 02033710 -> 0203348c, normal flat branch only."""
     if not 0 <= ticks <= 3:
         raise ValueError('invalid tick count')
     turn = TURN*ticks
     yaw = (p.yaw+min(turn, max(-turn, angle_delta(p.yaw, p.target)))) % (2*PI)
     residual = abs(angle_delta(yaw, p.target))
-    limit = (SPEED*(ONE-(residual*ONE+PI//2)//PI)+ONE//2)//ONE
+    limit = (speed_limit*(ONE-(residual*ONE+PI//2)//PI)+ONE//2)//ONE
     distance = max(0, min(limit, p.speed))*ticks
     si, co = table[yaw*ONE//(2*PI)]
     x = p.x+(int(si)*distance+ONE//2)//ONE
     z = p.z+(int(co)*distance+ONE//2)//ONE
     change = ACCEL*ticks
     if p.running:
-        speed = p.speed+change if p.speed < SPEED else max(SPEED, p.speed-change)
+        speed = p.speed+change if p.speed < speed_limit else max(speed_limit, p.speed-change)
     else:
         speed = p.speed-change if p.speed > 0 else 0
     # Key release stops acceleration. It does not set a new target direction.
@@ -135,7 +135,7 @@ def blocks(cues):
         start += len(run)
 
 
-def extend(parent, cues, begin, end, bias, key, scale, table, exit_box, height):
+def extend(parent, cues, begin, end, bias, key, scale, table, exit_box, height, cadence=None):
     p = parent.poses[-1]
     score = parent.score
     poses, commands = [], []
@@ -147,7 +147,8 @@ def extend(parent, cues, begin, end, bias, key, scale, table, exit_box, height):
     for j in range(begin, end):
         c = cues[j]
         command = (c.angle+bias) % (2*PI) if touch else key
-        following = advance(p, command, table)
+        ticks = cadence.get(c.f, 2) if cadence else 2
+        following = advance(p, command, table, ticks) if ticks else p
         score += loss(p, following, cues[j-1].pin if j else None, c.pin, scale)
         poses.append(following)
         commands.append(command)
@@ -176,7 +177,7 @@ def diverse(paths, limit):
     return selected+rest[:limit-len(selected)]
 
 
-def infer(cues, entry, scale, assets, *, biases, width=12, beam=64, exit_box=None):
+def infer(cues, entry, scale, assets, *, biases, width=12, beam=64, exit_box=None, cadence=None):
     """Offline proposals. Bound paths, never AT bits. Return pruning stats."""
     if not 1 <= width <= beam or not cues or not biases:
         raise ValueError('empty domain or invalid beam')
@@ -207,7 +208,7 @@ def infer(cues, entry, scale, assets, *, biases, width=12, beam=64, exit_box=Non
                 choices = [(parent.bias, k) for k in (*assets.dpad, None)
                            if parent.commands or k is not None]
             for b, key in choices:
-                child = extend(parent, cues, i, end, b, key, scale, table, exit_box, entry['raw'][1])
+                child = extend(parent, cues, i, end, b, key, scale, table, exit_box, entry['raw'][1], cadence)
                 expanded += 1
                 if child.contact is None:
                     candidates.append(child)

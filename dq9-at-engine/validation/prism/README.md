@@ -31,7 +31,9 @@ python -B -m validation.prism.auto_passage "$ROM" "$ENC_JSON" "$DIR" "$VIDEO" "$
 python -B -m validation.prism.rebuild_route "$ROM" "$ENC_JSON" "$VIDEOS" "$OUT"
 ```
 
-`--index` is optional. `--hall-bank` is the ROM template bank from [chapter 79](../../docs/79-handoff.md). `passages[].current` is still the **west** answer; `hall.current` refers to the last accepted **hall** observation. `hall.cuts[].retrospective.west_cut` is west after conditioning on that later evidence. `first_position_control` is a separate sensitivity test, never a replacement answer. See [results and assumptions](../../docs/40-route-chain.md) and [archived controls](archive/edge/README.md).
+`--index` is optional. `--hall-bank` is the ROM template bank from [chapter 79](../../docs/79-handoff.md). `passages[].current` is still the **west** answer; `hall.current` refers to the last accepted **hall** observation. `hall.cuts[].retrospective.west_cut` is west after conditioning on that later evidence. If the hybrid pass fails in the east, `axis_retry` is a separate conditional remeasurement with its own west and hall results. It never replaces the strict answer. `--strict-east` disables it and restores the previous `first_position_control` when a hall bank is supplied. `--east-first` runs the old control directly.
+
+For ordinary linked followers, `--party-size 4` enables a conditional formation and flags ambiguous party-coloured fragments; it is not a mode for local wireless. `--touch-origin X Y` sets the blue input ring centre in lower-screen pixels independently of party size. `--east-display-clock` tests sustained 3-picture gaps on a 60 Hz recording; it is off by default. `--save-support` retains the cut masks for external checks. See [axis and party experiments](../../docs/40-axis-retry.md), [route assumptions](../../docs/40-route-chain.md) and [archived controls](archive/edge/README.md).
 
 ## Edge measurements (F05/F06)
 
