@@ -11,6 +11,7 @@ from rom.rom_assets import Assets
 from run import resources
 from shrine import Tape
 from .hall_fade import level, paths, summarize
+from .hall_landmarks import first_table, study
 from .hall_metal import KEY, RUNS, SEEDS, bound, commands, common_clocks, compare
 
 
@@ -33,6 +34,7 @@ class Hall(unittest.TestCase):
         rom = Path(os.environ['DQ9_ROM'])
         assets = Assets(rom)
         cls.entry, = (e for e in assets.entries['D04M02'] if e['source'] == 'D04M01')
+        cls.scale = assets.configs['D04M02']['scale']
         args = (Tape(SEEDS[RUNS[KEY]], 16500), *resources(rom, [7402])[7402], load_behaviours(rom))
         cls.model = Slide(*args, motion=Motion(assets))
         cls.verifier = Model(*args, motion=Motion(assets))
@@ -61,6 +63,26 @@ class Hall(unittest.TestCase):
         # 4022 alone has closely spaced metal reads; do not reuse the proof.
         with self.assertRaises(Unresolved):
             bound(self.model, 4022, ts)
+
+    def test_western_mummy_is_a_conditional_cue(self):
+        rows = first_table(self.model, self.entry, self.scale, [4022, 16185])
+        self.assertEqual(len(rows), 10*61*2)
+        west = [(r['Z'], b['B']) for r in rows for b in r['births']
+                if b['xyz'][0] < 0 and b['species'] == 108]
+        self.assertEqual(west, [(16185, 16248)]*282)
+
+    def test_direction_changes_the_read_not_the_occupied_nodes(self):
+        def route(tilt):
+            return study(self.verifier, self.entry, self.scale, 16185, 216,
+                         delays=(15,), tilts=(tilt,))
+
+        north = route(512)
+        south = route(-256)
+        self.assertEqual(north['stationary'], south['stationary'])
+        for report, read, species in [(north, 16311, 3), (south, 16310, 31)]:
+            outcome, = report['moving']
+            self.assertGreater(outcome['count'], 0)
+            self.assertEqual(outcome['actors'], ((8, 8, 16248, 108), (10, 10, read, species)))
 
     def test_matched_phase_controls(self):
         ts = commands(self.model, self.entry, 'continuous')
