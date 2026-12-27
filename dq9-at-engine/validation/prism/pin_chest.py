@@ -138,15 +138,14 @@ def replay(model, ticks, z, clock, prefix, observations):
     state, bits = Field(clock=clock), 1 << z
     events, positions = [], {}
     for f, t in ticks.items():
-        (state, bits), = model.advance(state, bits, t)
+        (state, bits, actor, _), = model.advance_events(state, bits, t)
         if bits != 1 << (z+state.y):
             raise AssertionError('ambiguous or lost entry')
-        for actor in state.actors:
-            if actor.born == f:
-                b = z+actor.b
-                sp, = (s for s, w in model.by_id[actor.group]['entries'] if w and
-                       model.species[actor.group, s] >> b & 1)
-                events.append(dict(f=f, B=b, node=actor.birth, xyz=list(actor.pos), species=sp))
+        if actor is not None:
+            b = z+actor.b
+            sp, = (s for s, w in model.by_id[actor.group]['entries'] if w and
+                   model.species[actor.group, s] >> b & 1)
+            events.append(dict(f=f, B=b, node=actor.birth, xyz=list(actor.pos), species=sp))
         # For the stated assignment, a different fourth/fifth species is
         # already inconsistent. Do not require simulating its later reaction.
         if any(event['species'] != sp for event, sp in zip(events[3:5], (31, 108))):

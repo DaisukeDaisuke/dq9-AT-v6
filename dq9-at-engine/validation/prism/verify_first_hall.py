@@ -26,11 +26,9 @@ def direct(model, ticks, clock, entries):
     for t in ticks:
         following = defaultdict(int)
         for state, mask in rows.items():
-            for child, bits in model.advance(state, mask, t):
+            for child, bits, actor, _ in model.advance_events(state, mask, t):
                 following[child] |= bits
-                for actor in child.actors:
-                    if actor.born != t.pts:
-                        continue
+                if actor is not None:
                     for z in numbers(bits >> child.y):
                         read = z+actor.b
                         sp, = (s for s, w in model.by_id[actor.group]['entries']

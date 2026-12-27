@@ -9,7 +9,7 @@ must be discharged against the same left witness, never another lane.
 from collections import defaultdict
 from dataclasses import dataclass
 
-from field import Unresolved, crowded, in_retention_box, project, spawn_ok
+from field import Unresolved, crowded, outside_field, project, spawn_ok
 from foot_domain import intersect
 from run import union
 
@@ -19,6 +19,7 @@ class Site:
     held: int
     group: int
     pos: tuple
+    flags_17d = 0  # 020733d8 passes zero to normal registration
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,8 +93,7 @@ def static_prefix(model, f, ticks):
             bound = ms-(t.effective_ms if t.move else 0)+3000
             limit = min(limit,bound) if limit is not None else bound
         if t.move and actors:
-            actors = tuple(a for a in actors if in_retention_box(a.pos,t.xyz) or
-                           any(in_retention_box(a.pos,x) for x in t.party))
+            actors = tuple(a for a in actors if not outside_field(a.pos,t,a.flags_17d))
 
 
 def possible_births(model, t, upper):
@@ -111,7 +111,7 @@ def possible_births(model, t, upper):
         if model.nodes[n]['flags'] & 2:
             continue
         pos = project(p.xyz,model.coords[p.home],model.coords[n])
-        if not spawn_ok(pos,p,()):
+        if not spawn_ok(pos,p,()) or outside_field(pos,t):
             continue
         for g,guard in model.groups_at[n,int(bool(t.tod))]:
             if upper>=1000*g['delay']:
@@ -210,7 +210,9 @@ class Query:
                 options = ()
             bindings = []
             for r in options:
-                if not r.site:
+                # A newborn that dies immediately still consumes on the
+                # hidden arc, but cannot supply any end-of-update sight.
+                if not r.site or outside_field(r.site.pos,t):
                     continue
                 for j,s in enumerate(sights):
                     if t.pts>s.first or not covers(r.site.pos,xyz,s,radius):

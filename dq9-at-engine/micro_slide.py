@@ -173,7 +173,7 @@ class MicroSlide:
                     cursor, level = a, len(self.times)
                     epochs = iter(reversed(self.epochs))
                     start = next(epochs)
-                    births, cuts, tracks = [], {level: a}, {}
+                    births, despawns, cuts, tracks = [], [], {level: a}, {}
                     for actor in field.actors:
                         tracks[actor.born] = actor.tracks
                     while node.edges:
@@ -186,6 +186,10 @@ class MicroSlide:
                                 start = next(epochs)
                         e = next(e for e in node.edges if (e.mask >> cursor) & 1)
                         cursor -= e.width
+                        for event in reversed(e.despawns):
+                            despawns.append(dict(pts=event.pts, epoch=start, born=event.born,
+                                                 slot=event.slot, reason=event.reason, xyz=event.pos,
+                                                 held_id=self.epochs[start].nodes[event.held]['id']))
                         if e.birth is not None:
                             m = e.birth
                             b = cursor+m.b
@@ -196,7 +200,7 @@ class MicroSlide:
                         node = e.parent
                     z = cuts[max(self.epochs)]
                     return dict(lane=lane, Z=z, A=a, Y=a-z, cuts=[cuts[i] for i in range(len(cuts))],
-                                births=list(reversed(births)))
+                                births=list(reversed(births)), despawns=list(reversed(despawns)))
         raise RuntimeError('missing witness')
 
     def _commit(self, pts, following, xyz):

@@ -6,7 +6,7 @@ import json
 
 import cv2 as cv
 
-from field import Unresolved, crowded, in_retention_box, length, project, sub
+from field import RETENTION, Unresolved, crowded, length, project, sub
 from field_slide import Edge, Support, merge
 from map_load import MapLoads
 from player.map_cues import PinReader, read_cues
@@ -24,7 +24,7 @@ CUT = 1285
 AT = 16129
 
 
-def explain(model, field, t, at):
+def explain(model, field, t, at, edge):
     """Read the generator separately to separate its calls from later ones."""
     p = t.before
     held = sorted(a.held for a in field.actors)
@@ -33,14 +33,16 @@ def explain(model, field, t, at):
                 held=held, actors=[(a.born, a.held, a.pos, a.state) for a in field.actors])
     info['distance_to_home'] = length(sub(p.xyz, model.coords[p.home]))
     info['post_xyz'] = t.xyz
-    # In normal walking state 2 the travel step precedes distance retirement.
-    # Inspect the intermediate position even when the actor is removed.
+    # Read actual branch decisions, including a birth with no surviving slot.
+    info['despawns'] = [dict(born=e.born, slot=e.slot, held=e.held, pos=e.pos, reason=e.reason,
+                             margin=RETENTION-max(map(abs, sub(e.pos, t.xyz)))) for e in edge.despawns]
+    info['B'] = at+edge.birth.b if edge.birth else None
     info['walking'] = []
     for actor in field.actors:
         if actor.state == 2:
             pos = model.travel(actor, t.ticks).pos
             info['walking'].append(dict(born=actor.born, pos=pos, dz=pos[2]-t.xyz[2],
-                                        retained=in_retention_box(pos, t.xyz)))
+                                        retained=not any(e.born == actor.born for e in edge.despawns)))
     (generated, bits), = model.generation(field, 1 << at, t)
     width = bits.bit_length()-1-at
     info['generation'] = width
@@ -83,7 +85,7 @@ def trace(model, states, ticks):
             for child, edge in model.transitions(state, node, t, {}):
                 following[child].append(edge)
                 for at in numbers(edge.mask >> edge.width):
-                    info = explain(model, state, t, at)
+                    info = explain(model, state, t, at, edge)
                     info.update(after=at+edge.width, other=edge.width-info['generation'])
                     if info not in variants:
                         variants.append(info)

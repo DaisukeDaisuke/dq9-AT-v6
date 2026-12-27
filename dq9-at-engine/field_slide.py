@@ -8,7 +8,7 @@ explicit-offset reference implementation.
 from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
 
-from field import Field, Model, Monster, Unresolved, in_retention_box, length, sub
+from field import Despawn, Field, Model, Monster, Unresolved, despawn_reason, length, sub
 from player.node_domains import Q
 from foot_domain import intersect
 from inverse_field import Query, covers
@@ -20,7 +20,8 @@ class Edge:
     parent: 'Support'
     mask: int                 # allowed AFTER the transition
     width: int = 0
-    birth: Monster | None = None  # b is relative to edge start
+    birth: Monster | None = None  # registration, even if removed on this update
+    despawns: tuple[Despawn, ...] = ()
 
 
 @dataclass(eq=False, slots=True, frozen=True)
@@ -33,7 +34,7 @@ class Support:
 def merge(edges, boundary=None):
     if boundary is None and len(edges)==1:
         e = edges[0]
-        if not e.width and e.mask==e.parent.bits:
+        if not e.width and not e.despawns and e.mask==e.parent.bits:
             return e.parent
     return Support(union(e.mask for e in edges),tuple(edges),boundary)
 
@@ -73,7 +74,7 @@ def constrain(node, born, allowed, memo):
                 parent = memo[e.parent,born,allowed]
                 mask = e.mask & (parent.bits << e.width)
             if mask:
-                kept.append(e if parent is e.parent and mask==e.mask else Edge(parent,mask,e.width,e.birth))
+                kept.append(e if parent is e.parent and mask==e.mask else replace(e,parent=parent,mask=mask))
         memo[key] = n if n.edges and tuple(kept)==n.edges else merge(kept,n.boundary)
     return memo[root]
 
@@ -226,9 +227,8 @@ class Slide(Model):
         # The first part of a demanded edge has already been checked at B.
         # Re-check support on that SAME edge after a deferred behaviour read.
         try:
-            if proof is None:  # no new birth demanded (e.g. the exit tail)
-                children = list(self.advance(f,node.bits,tick))
-            else:
+            proven,after = None,-1
+            if proof is not None:
                 r,clock,mask,sight,after = proof
                 mask &= node.bits << r.width
                 if not mask:
@@ -238,7 +238,9 @@ class Slide(Model):
                     g = self.register(f,tick,site.held,site.group,site.pos,r.width,sight)
                 else:
                     g = Field(clock,f.ms,r.width,f.actors,f.retired,f.scales)
-                children = [(w,m & after) for w,m in self.after_generation(g,mask,tick) if m & after]
+                proven = g,mask
+            # Buffer until all deferred behaviour reads succeed.
+            children = list(self.advance_events(f,node.bits,tick,proven=proven))
         except _NeedRead as request:
             a, = request.args
             # A representative is local to this tick, NOT a sighting. Keep
@@ -258,14 +260,16 @@ class Slide(Model):
                     actors = tuple(replace(x,seen=0) if x.born==a.born else x for x in child.actors)
                     yield replace(child,actors=actors),edge
             return
-        for child,mask in children:
-            born = next((a for a in child.actors if a.b),None)
+        for child,mask,born,removed in children:
+            mask &= after
+            if not mask:
+                continue
             if born is not None:
-                actors = tuple(replace(a,b=0) if a is born else a for a in child.actors)
+                actors = tuple(replace(a,b=0) if a.b else a for a in child.actors)
             else:
                 actors = child.actors
             state = replace(child,y=0,actors=actors) if child.y else child
-            yield state,Edge(node,mask,child.y,born)
+            yield state,Edge(node,mask,child.y,born,removed)
 
     def anchors(self, parents, query, xyz, memo):
         # A track not supplied by a reverse birth arc must already have
@@ -346,7 +350,7 @@ class Slide(Model):
                     return None
             else:
                 return None
-            if not in_retention_box(a.pos,t.xyz):
+            if despawn_reason(a,t):
                 return None
         return Field(clock,ms,0,f.actors,f.retired,f.scales)
 

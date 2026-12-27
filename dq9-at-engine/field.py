@@ -29,9 +29,38 @@ def length(v):
     return (isqrt((x*x+y*y+z*z) << 2)+1) >> 1
 
 
+RETENTION = 0x19000
+
+
 def in_retention_box(pos, player):
-    return (abs(pos[0]-player[0])<=25*Q and abs(pos[1]-player[1])<=25*Q
-            and abs(pos[2]-player[2])<=25*Q)
+    # 02031118: a closed box, not a radius or a test on the held node.
+    return (abs(pos[0]-player[0]) <= RETENTION and abs(pos[1]-player[1]) <= RETENTION
+            and abs(pos[2]-player[2]) <= RETENTION)
+
+
+def outside_field(pos, t, flags=0, state=0):
+    """021a1ad0, non-guest. Also used for stationary and newborn leases."""
+    if not t.move or flags & 0x0e or state in (8,9) or 0xa08d <= t.zone <= 0xa221:
+        return False
+    if t.retainers is not None:
+        return not any(in_retention_box(pos,p) for p in t.retainers)
+    return not in_retention_box(pos,t.xyz) and not any(in_retention_box(pos,p) for p in t.party)
+
+
+def despawn_reason(a, t):
+    if t.move and a.state in (7,11) and not a.alpha:
+        return 'fade'
+    if outside_field(a.pos,t,a.flags_17d,a.state):
+        return 'distance'
+    return None
+
+
+def fade_alpha(alpha, start, ms):
+    # AdvanceEffects reloads current from the integer alpha each update;
+    # ConfigureTween's slope, however, is fixed at entry (duration 125 ms).
+    current = alpha*65535//31
+    initial = start*65535//31
+    return max(0, (current*125-initial*ms)*31//(65535*125))
 
 
 def dot(a, b):
@@ -106,6 +135,9 @@ class Tick:
     move: bool = True
     register: bool = True
     before: Pose | None = None  # generation; xyz/facing/home above are post-move
+    zone: int = 0         # current Zone3D ID; default ordinary map
+    retainers: tuple | None = None  # eligible same-field slots 0..3; None = xyz + party
+    wall_slots: tuple = ()  # state 7: collided after this step, flat path by default
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,6 +161,19 @@ class Monster:
     recover: bool = False
     yaw: int = 0
     prohibited: bool = False
+    flags_17d: int = 0    # special slot flags; normal walk's 0x40 is tracked by first
+    alpha: int = 31       # inherited alpha for escape / explicit fade, not camera visibility
+    fade_from: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class Despawn:
+    pts: float
+    born: float
+    slot: int
+    held: int
+    pos: tuple
+    reason: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -336,6 +381,13 @@ class Model:
             if state == 10:
                 yield a,0,support
                 continue
+            if state == 7:
+                # 020781e8: negate AFTER 3D normalization, then clear Y.
+                # The heading is set once, not steered towards the endpoint.
+                direction = horizontal(tuple(-x for x in unit(sub(t.xyz,a.pos))))
+                yield replace(a,state=7,since=f.ms,goal=along(a.pos,direction,5*Q),
+                              facing=direction,speed=450,first=False),cost,support
+                continue
             if state not in (4,5,6):
                 raise Unresolved('reaction_state')
             goal = t.xyz if state == 4 else along(a.pos,unit(sub(t.xyz,a.pos)),(10 if state==5 else -10)*Q)
@@ -344,17 +396,37 @@ class Model:
     def _travel(self, a, ticks):
         # Flat unobstructed travel. The held index changes at selection,
         # never by snapping the position to it.
-        facing = unit(sub(a.goal,a.pos))
+        facing = a.facing if a.state == 7 else unit(sub(a.goal,a.pos))
         if self.motion:
             target = self.motion.bearing(facing[0],facing[2])
             turn = 0x97 if a.state==4 else 0x328
             yaw,dx,dz = self.motion.travel(a.yaw,target,a.speed,turn,ticks)
             x,y,z = a.pos
-            return replace(a,pos=(x+dx,y,z+dz),yaw=yaw,facing=self.target_facing(target))
+            return replace(a,pos=(x+dx,y,z+dz),yaw=yaw,
+                           facing=facing if a.state == 7 else self.target_facing(target))
         facing = unit(horizontal(facing))
         return replace(a,pos=along(a.pos,facing,a.speed*ticks),facing=facing)
 
     def movement(self, a, f, t, bits):
+        if a.state in (8,9):
+            if a.state == 9 and a.flags_17d & 8:
+                raise Unresolved('attached_monster_position')  # 0207964c needs party radii
+            yield a,0,bits
+            return
+        if a.state in (7,11):
+            # 020332ac advances effects before 02078398 / 02078660. A newly
+            # started fade cannot free a slot until a subsequent update.
+            if a.state == 11 or a.fade_from:
+                start = a.fade_from or a.alpha
+                a = replace(a,speed=0,fade_from=start,alpha=fade_alpha(a.alpha,start,t.effective_ms))
+            else:
+                a = self.travel(a,t.ticks)
+                # Only the actor's Y is cleared, NOT the fixed goal's Y.
+                if a.alpha == 31 and (a.slot in t.wall_slots or
+                                      length(sub(horizontal(a.pos),a.goal)) < 2*Q):
+                    a = replace(a,speed=0,fade_from=31)
+            yield a,0,bits
+            return
         if a.state == 0:
             if f.ms-a.since > 1000:
                 a = replace(a,state=1,since=f.ms,awake=f.ms)
@@ -399,34 +471,49 @@ class Model:
                 yield a,0,support
 
     def advance(self, f, bits, t):
+        for child,mask,_,_ in self.advance_events(f,bits,t):
+            yield child,mask
+
+    def advance_events(self, f, bits, t, *, proven=None):
+        """Registration precedes pickup and slot updates, even for a zero-lifetime birth."""
         if not 0<=t.true_ms<=50 or t.effective_ms<0 or not 0<=t.ticks<=3 or not t.pickup:
             raise ValueError('invalid field update')
-        for g,after in self.generation(f,bits,t):
-            yield from self.after_generation(g,after,t)
+        generated = self.generation(f,bits,t) if proven is None else (proven,)
+        for g,after in generated:
+            born = None
+            if len(g.actors) > len(f.actors):
+                born = next(a for a in g.actors if a.b == g.y)
+            for child,mask,removed in self._slot_updates(g,after,t):
+                yield child,mask,born,removed
 
     def after_generation(self, g, after, t):
+        for child,mask,_ in self._slot_updates(g,after,t):
+            yield child,mask
+
+    def _slot_updates(self, g, after, t):
         for d in t.pickup:
             row = Field(g.clock,g.ms+(t.effective_ms if t.move else 0),g.y+d,g.actors,g.retired,g.scales)
-            pending = [(row,self.shift(after,d))]
+            pending = [(row,self.shift(after,d),())]
             if t.move:
                 for original in row.actors:
                     following = []
-                    for w,mask in pending:
+                    for w,mask,removed in pending:
                         for actor,cost,valid in self.movement(original,w,t,mask):
-                            # 021a1ad0: remove ordinary distant slots immediately,
-                            # before the next slot's occupancy test. Not a track timeout.
-                            far = not in_retention_box(actor.pos,t.xyz) and not any(
-                                in_retention_box(actor.pos,p) for p in t.party)
-                            if far:
+                            reason = despawn_reason(actor,t)
+                            if reason:
+                                # Free the updated lease before the next slot, not
+                                # before this tick's generation or this actor's draw.
                                 population = tuple(a for a in w.actors if a is not original)
+                                event = Despawn(t.pts,actor.born,actor.slot,actor.held,actor.pos,reason)
                                 following.append((replace(w,y=w.y+cost,actors=population,
-                                                          retired=w.retired.union(actor.tracks)),valid))
+                                                          retired=w.retired.union(actor.tracks)),
+                                                  valid,removed+(event,)))
                             elif actor is original and not cost:
-                                following.append((w,valid))
+                                following.append((w,valid,removed))
                             else:
                                 i = w.actors.index(original)
                                 population = w.actors[:i]+(actor,)+w.actors[i+1:]
-                                following.append((replace(w,y=w.y+cost,actors=population),valid))
+                                following.append((replace(w,y=w.y+cost,actors=population),valid,removed))
                     pending = following
                     if len(pending)>self.budget:
                         raise Unresolved('branch_budget')
