@@ -43,6 +43,18 @@ def windows(visits):
         east = hit if 'F05' in hit['keys'] else None
 
 
+def shrine_visit(mode, ordinal, visits, anchor):
+    # visits contains video timestamps and ROM title matches (map_index.visits).
+    # Never promote a later window because an earlier DAG failed, or use a
+    # future title to select a load. A filtered index may start at a revisit.
+    if ordinal:
+        return 'unknown'
+    if mode == 'auto' and any(v['first'] < anchor and any(k.startswith('D04') for k in v['keys'])
+                              for v in visits):
+        return 'unknown'
+    return mode
+
+
 def decode(video, start, stop):
     cmd = ['ffmpeg','-v','error','-ss',str(start),'-threads','2','-i',str(video),
            '-t',str(stop-start),'-an','-vf','crop=iw:iw*3/8:0:0,scale=512:192:flags=area,fps=30',
@@ -123,7 +135,7 @@ def run_clip(args, row, survey, key, seed, models, atlas, *, review=None):
         # Keep the strict failure. The conditional pass may need to go back
         # before the failed update if a touch ray was bound to a prior spot.
         label = 'first_position_control' if args.strict_east else 'axis_retry'
-        trial = row[label] = {k:row[k] for k in ('window','entry','origin')}
+        trial = row[label] = {k:row[k] for k in ('window','entry','origin','shrine_visit') if k in row}
         retry = None
         if not args.strict_east:
             from .axis_retry import AxisRetry
@@ -210,6 +222,9 @@ def parse_args(argv=None):
         p.add_argument(name,type=Path)
     p.add_argument('--maps',nargs='+',choices=ROUTE,default=ROUTE)
     p.add_argument('--hall-bank',type=Path,help='continue both fields to D04M02 with a ROM template bank')
+    p.add_argument('--shrine-visit', choices=('auto', 'first', 'unknown'), default='auto',
+                   help='first window only: assume first visit on the initial town walk (auto), '
+                        'assert first visit, or leave story unknown; later windows stay unknown')
     p.add_argument('--hall-horizon', type=int, metavar='FRAMES',
                    help='compare at this 30 Hz offset from hall detection (3..210, multiple of 3)')
     p.add_argument('--hall-first-only', action='store_true',
@@ -264,6 +279,8 @@ def parse_args(argv=None):
         p.error('--east-first requires hybrid east inference')
     if args.hall_horizon is not None and (not args.hall_bank or args.hall_horizon not in range(3,211,3)):
         p.error('--hall-horizon requires --hall-bank and a multiple of 3 from 3 to 210')
+    if args.shrine_visit != 'auto' and not args.hall_bank:
+        p.error('--shrine-visit requires --hall-bank')
     if args.hall_first_only and not args.hall_bank:
         p.error('--hall-first-only requires --hall-bank')
     if args.hall_bank and (args.maps != ROUTE or args.town_only):
@@ -282,8 +299,11 @@ def main(*, review=None):
     args.profiles = ordinary_profiles(args.rom,0) if args.mode == 'probe' else None
     cv.setNumThreads(1)
     key,seed = recording(args.video,args.seed)
+    targets = ROUTE
+    if args.hall_bank and args.shrine_visit == 'auto':
+        targets += ('D04', 'D04M01', 'D04M02')
     scan = (json.loads(args.index.read_text()) if args.index else
-            index(args.rom,args.video,ROUTE,args.fps))
+            index(args.rom,args.video,targets,args.fps))
     if (scan['video']!=args.video.name or scan['bytes']!=args.video.stat().st_size or
             not set(ROUTE)<=set(scan['targets'])):
         raise SystemExit('wrong recording or missing route titles in index')
@@ -315,8 +335,10 @@ def main(*, review=None):
         for name, zone in zones.items():
             models[name] = Slide(tape,*maps[zone],rules,
                                  motion=Motion(survey.assets),budget=16384)
-    for window in windows(scan['visits']):
+    for ordinal, window in enumerate(windows(scan['visits'])):
         row = dict(window=window)
+        if args.hall_bank:
+            row['shrine_visit'] = shrine_visit(args.shrine_visit, ordinal, scan['visits'], window[2])
         begin = monotonic()
         try:
             run_clip(args,row,survey,key,seed,models,atlas,review=review)

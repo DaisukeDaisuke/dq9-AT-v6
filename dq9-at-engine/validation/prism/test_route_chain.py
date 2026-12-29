@@ -6,10 +6,11 @@ import numpy as np
 
 from field import Field, Unresolved
 from field_slide import Edge, Support, merge
+from map_load import Atlas
 from rom.rom_assets import Assets
 from .east_entry import identify
 from .requery import retained, sweep
-from .route_chain import hall_frames, project, sightings
+from .route_chain import hall_frames, project, shrine_loads, sightings
 from .seeded_passage import bits_of, handoff
 
 
@@ -88,6 +89,23 @@ class RouteChainTests(unittest.TestCase):
         self.assertEqual(feedback["F06"]["values"], [14])
         self.assertEqual(feedback["F06"]["widths"], [31])
         self.assertEqual(end.bits, 1 << 53)
+
+    def test_first_shrine_has_one_width_per_exit_not_one_chosen_exit(self):
+        atlas = Atlas()
+        route = [('D04', 3), ('D04M01', 6), ('D04M02', 9)]
+        first = shrine_loads(atlas, route, 'auto', 'walk')
+        self.assertEqual([s['draws'] for s in first['loads']], [[2], [1], [0], [29]])
+        self.assertEqual(first['load_draws'], [32])
+        self.assertEqual(shrine_loads(atlas, route, 'first', 'zoom')['load_draws'], [32])
+        for mode, kind in [('unknown', 'walk'), ('auto', 'zoom')]:
+            self.assertEqual(shrine_loads(atlas, route, mode, kind)['load_draws'], list(range(27, 34)))
+        model = SimpleNamespace(shift=lambda bits, d: bits << d)
+        exits = {0: {Field(): Support(1 << 16152)}, 1: {Field(): Support(1 << 16153)}}
+        hall = handoff(model, exits, first['load_draws'], source='F06')
+        self.assertEqual(hall.bits, (1 << 16184) | (1 << 16185))
+        filtered = merge([Edge(hall, 1 << 16184)])
+        feedback = project({0: {Field(): filtered}})['F06']
+        self.assertEqual((feedback['values'], feedback['widths'], feedback['lanes']), ([16152], [32], [0]))
 
     def test_hall_requires_ordered_rooms_and_stops_at_dark(self):
         frames = np.zeros((24, 192, 512, 3), np.uint8)

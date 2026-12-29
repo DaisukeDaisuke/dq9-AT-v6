@@ -6,6 +6,7 @@ battle or unmodelled event draws. Never restart with a free west/hall window.
 
 from collections import defaultdict
 from dataclasses import replace
+import json
 from math import ceil, hypot
 
 from field import Field, Unresolved
@@ -15,6 +16,7 @@ from player.map_cues import Cue, PinReader, read_cues
 from player.pin_motion import infer, pixel
 from relative_field import clock_cells
 from shrine import numbers
+from .first_hall import LOADS
 from .hall_pulse import measure
 from .hall_tracks import fragments, solve as solve_tracks
 from .pin_hall import tail
@@ -152,6 +154,21 @@ def proposals(assets, points, end, entry, args):
     return paths
 
 
+def shrine_loads(atlas, route, visit, entry_kind):
+    """Select load widths only; the same DAG handoff retains every exit parent."""
+    if visit == 'unknown' or (visit == 'auto' and entry_kind != 'walk'):
+        return dict(profile='unknown', **atlas.route([dict(key=k) for k, _ in route]))
+    # First visit includes the in-room NPC rebuild after event 4050. Its
+    # zero draws are not a fourth map, nor a reset of the incoming AT mask.
+    steps = json.loads(LOADS.read_text())
+    if [s['key'] for s in steps if s.get('mode') != 'npc_only'] != [k for k, _ in route]:
+        raise Unresolved('unexpected_shrine_route')
+    result = atlas.route(steps)
+    if result['load_draws'] != [32]:
+        raise Unresolved('unexpected_first_shrine_load')
+    return dict(profile='first_visit', basis='town_walk' if visit == 'auto' else 'explicit', **result)
+
+
 def continue_route(args, row, survey, atlas, models, rows, report, entry, box, matcher, decode):
     start = row["window"][0]
     cut = report["cuts"][-1]["f"]
@@ -174,7 +191,7 @@ def continue_route(args, row, survey, atlas, models, rows, report, entry, box, m
     )
     if not exits or set(exits) != set(rows):
         raise Unresolved("missing_exit_lane")
-    info["loads"] = atlas.route([dict(key=k) for k, _ in route])
+    info["loads"] = shrine_loads(atlas, route, row['shrine_visit'], row['entry']['kind'])
     root = handoff(models["F06"], exits, info["loads"]["load_draws"], source="F06")
     info["entry"] = summary(root.bits)
     model = models["D04M02"]

@@ -9,7 +9,7 @@ import numpy as np
 
 from field import Pose, Tick, Unresolved
 from player.pin_motion import Pose as Player
-from .auto_passage import confirm, parse_args, recording, windows
+from .auto_passage import confirm, parse_args, recording, shrine_visit, windows
 from .cut_probe import schedule
 from .map_index import visits
 
@@ -28,6 +28,18 @@ class AutoPassage(unittest.TestCase):
                       ['--hybrid-edge', '--dag-edge'], ['--legacy', '--dag-edge']):
             with self.subTest(flags=flags), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 parse_args(inputs+flags)
+
+    def test_first_shrine_profile_is_not_reused_on_revisits(self):
+        inputs = ['rom', 'enc', 'dev', 'video', 'out']
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+            parse_args(inputs + ['--shrine-visit', 'first'])
+        default = parse_args(inputs + ['--hall-bank', 'bank']).shrine_visit
+        visits = [dict(first=30, keys=['D04M01', 'D04M02'])]
+        self.assertEqual(shrine_visit(default, 0, visits, 20), 'auto')
+        self.assertEqual(shrine_visit(default, 0, visits, 40), 'unknown')
+        self.assertEqual(shrine_visit(default, 1, [], 40), 'unknown')
+        self.assertEqual(shrine_visit('first', 1, [], 40), 'unknown')
+        self.assertEqual(shrine_visit('unknown', 0, [], 20), 'unknown')
 
     def test_read_right_edge_and_preserve_same_title(self):
         rng = np.random.default_rng(123)
