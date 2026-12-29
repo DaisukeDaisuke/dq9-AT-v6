@@ -9,6 +9,7 @@ import json
 from math import ceil, floor
 from pathlib import Path
 import subprocess
+from tempfile import TemporaryFile
 from time import monotonic
 
 import cv2 as cv
@@ -26,7 +27,7 @@ from .east_entry import identify
 from .first_walk import Survey
 from .map_index import index
 from .pin_passage import field_inputs, leg
-from .route_chain import continue_route, project
+from .route_chain import continue_route, hall_frames, project
 from .seeded_passage import RUNS, SEEDS, bits_of, handoff
 
 
@@ -55,14 +56,44 @@ def shrine_visit(mode, ordinal, visits, anchor):
     return mode
 
 
+def decoder(video, start, stop=None):
+    duration = [] if stop is None else ['-t', str(stop-start)]
+    return ['ffmpeg','-v','error','-ss',str(start),'-threads','2','-i',str(video),
+            *duration,'-an','-vf','crop=iw:iw*3/8:0:0,scale=512:192:flags=area,fps=30',
+            '-pix_fmt','bgr24','-f','rawvideo','-']
+
+
 def decode(video, start, stop):
-    cmd = ['ffmpeg','-v','error','-ss',str(start),'-threads','2','-i',str(video),
-           '-t',str(stop-start),'-an','-vf','crop=iw:iw*3/8:0:0,scale=512:192:flags=area,fps=30',
-           '-pix_fmt','bgr24','-f','rawvideo','-']
-    data = subprocess.check_output(cmd)
+    data = subprocess.check_output(decoder(video, start, stop))
     if not data:
         raise Unresolved('empty_clip')
     return np.frombuffer(data,np.uint8).reshape(-1,192,512,3)
+
+
+def hall_clip(survey, video, start, cut, limit):
+    # Keep a single fps filter/phase through the transfer and the whole room.
+    # Spool for random access by the marker, matcher and 30 Hz pulse passes.
+    shape = (192, 512, 3)
+    size = 192 * 512 * 3
+    with TemporaryFile() as cache, subprocess.Popen(decoder(video, start), stdout=subprocess.PIPE) as proc:
+        def pictures():
+            while data := proc.stdout.read(size * 30):
+                if len(data) % size:
+                    raise Unresolved('incomplete_hall_frame')
+                cache.write(data)
+                yield from np.frombuffer(data, np.uint8).reshape(-1, *shape)
+            if proc.wait():
+                raise Unresolved('hall_decode_failed')
+
+        try:
+            route, points = hall_frames(survey, pictures(), cut, limit)
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                proc.communicate()  # drain pending packets before closing the pipe
+        cache.flush()
+        frames = np.memmap(cache, np.uint8, 'r', shape=(max(points)+1, *shape))
+        return frames, route, points
 
 
 def recording(video, seed):
@@ -205,7 +236,7 @@ def solve_fields(args, row, survey, models, atlas, data, axes, history, review, 
     row.update(status='SUPPORTED', count=current.bit_count(), current=list(numbers(current)))
     if args.hall_bank:
         try:
-            continue_route(args, row, survey, atlas, models, rows, report, entry, box, args.matcher, decode)
+            continue_route(args, row, survey, atlas, models, rows, report, entry, box, args.matcher, hall_clip)
         except Unresolved as exc:
             row.setdefault('hall', {}).update(status='UNRESOLVED', reason=str(exc))
     # Optional retrospective validation. Do not change the published solution.
@@ -226,7 +257,7 @@ def parse_args(argv=None):
                    help='first window only: assume first visit on the initial town walk (auto), '
                         'assert first visit, or leave story unknown; later windows stay unknown')
     p.add_argument('--hall-horizon', type=int, metavar='FRAMES',
-                   help='compare at this 30 Hz offset from hall detection (3..210, multiple of 3)')
+                   help='stop at this 30 Hz offset (positive multiple of 3); default: first hall break')
     p.add_argument('--hall-first-only', action='store_true',
                    help='only run the old first-per-species hall control, without delayed track binding')
     p.add_argument('--strict-east', action='store_true',
@@ -277,8 +308,8 @@ def parse_args(argv=None):
         p.error('--strict-east and --east-first are mutually exclusive')
     if args.east_first and ('F05' not in args.maps or args.town_only or args.mode != 'hybrid'):
         p.error('--east-first requires hybrid east inference')
-    if args.hall_horizon is not None and (not args.hall_bank or args.hall_horizon not in range(3,211,3)):
-        p.error('--hall-horizon requires --hall-bank and a multiple of 3 from 3 to 210')
+    if args.hall_horizon is not None and (not args.hall_bank or args.hall_horizon <= 0 or args.hall_horizon % 3):
+        p.error('--hall-horizon requires --hall-bank and a positive multiple of 3')
     if args.shrine_visit != 'auto' and not args.hall_bank:
         p.error('--shrine-visit requires --hall-bank')
     if args.hall_first_only and not args.hall_bank:
@@ -357,15 +388,13 @@ def main(*, review=None):
                       flush=True)
             if 'hall' in branch:
                 hall = branch['hall']
-                print(label, 'D04M02', hall['status'], hall.get('count',hall.get('reason')),flush=True)
-                if 'tracked' in hall:
-                    tr = hall['tracked']
-                    print(label, 'D04M02 tracks', tr['status'],
-                          tr.get('count', tr.get('reason', tr.get('failed_at'))), flush=True)
-                if 'pulse' in hall:
-                    pulse = hall['pulse']
-                    print(label, 'D04M02 pulse (conditional)', pulse['status'],
-                          pulse.get('count', pulse.get('reason', pulse.get('failed_at', ''))), flush=True)
+                print(label, 'D04M02 control', hall['status'], hall.get('count',hall.get('reason','')),flush=True)
+                for method, title in [('tracked', 'tracks 10 Hz'), ('dense', 'tracks 30 Hz'),
+                                      ('pulse', 'pulse (conditional)')]:
+                    if method in hall:
+                        tr = hall[method]
+                        print(label, 'D04M02', title, tr['status'],
+                              tr.get('count', tr.get('reason', tr.get('failed_at', ''))), flush=True)
     args.out.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n')
 
 

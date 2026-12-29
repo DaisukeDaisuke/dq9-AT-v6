@@ -121,6 +121,40 @@ class RouteChainTests(unittest.TestCase):
         self.assertEqual(sequence[-1], ("D04M02", 12))
         self.assertEqual(list(points), [12, 15])
 
+    def test_stream_continues_past_the_old_clip_and_respects_explicit_endpoint(self):
+        frame = np.zeros((1, 512, 3), np.uint8)
+        def scan(limit):
+            titles = iter(['D04', 'D04M01'] + ['D04M02']*400 + ['dark', 'D04M02'])
+            reader = SimpleNamespace(locate=lambda *args, **kwargs: (next(titles), None))
+            return hall_frames(SimpleNamespace(reader=reader), (frame for _ in range(1300)), 0, limit)[1]
+        self.assertEqual(list(scan(None)), list(range(9, 1209, 3)))
+        self.assertEqual(list(scan(450)), list(range(9, 462, 3)))
+
+    @unittest.skipUnless(os.getenv('DQ9_ROM'), 'JPN ROM required')
+    def test_hall_turn_survives_latched_pad_ranking(self):
+        from player.map_cues import Cue
+        from player.pin_motion import Pose, advance, infer, loss, pixel
+        assets = Assets(os.environ['DQ9_ROM'])
+        entry, = (e for e in assets.entries['D04M02'] if e['source'] == 'D04M01')
+        scale = assets.configs['D04M02']['scale']
+        pose = Pose.entrance(entry)
+        cues = []
+        for f, key in enumerate([0]*48 + [4]*39 + [2]*57 + [4]*42 + [0]*45):
+            pose = advance(pose, assets.dpad[key], assets.sincos)
+            pin = (pixel(pose.x, scale), pixel(pose.z, scale)) if f%3 == 0 else None
+            cues.append(Cue(f+100, pin, None, None))
+        paths, _ = infer(cues, entry, scale, assets, biases=(0,), beam=48, width=8, pad_preview=6)
+        self.assertEqual(len(paths), 8)
+        for p in paths:
+            self.assertEqual(p.start+len(p.commands), 100+len(cues))
+            self.assertLess(max(abs(pose.x-p.poses[-1].x), abs(pose.z-p.poses[-1].z)), 4096)
+            # Re-score only the committed poses. No preview cost or extra movement.
+            poses = (p.poses[0],)*(p.start-100) + p.poses
+            score = sum(loss(poses[i], poses[i+1], cues[i-1].pin if i else None, cue.pin, scale)
+                        for i, cue in enumerate(cues))
+            score += .15*sum(a != b for a, b in zip(p.commands, p.commands[1:]))
+            self.assertAlmostEqual(p.score, score)
+
     def test_short_or_repeated_track_does_not_create_an_extra_birth(self):
         frames = np.zeros((33, 192, 512, 3), np.uint8)
         hits = iter([108, 108, 108, None, None, None, 108, 108, 108, 3, 3])

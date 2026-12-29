@@ -64,12 +64,17 @@ def project(rows, budget=500_000):
     }
 
 
-def hall_frames(survey, frames, west_cut, limit=210):
+def hall_frames(survey, frames, west_cut, limit=None):
     """Check both same-title rooms. Stop before the first break in the hall."""
     route, points = [], {}
     wanted = ("D04", "D04M01", "D04M02")
-    for f in range(west_cut + 3, len(frames), 3):
-        name, marker = survey.reader.locate(frames[f, :, :256], frames[f, :, 256:], right_edge=RIGHT_EDGE)
+    for f, frame in enumerate(frames):
+        if f <= west_cut or (f-west_cut) % 3:
+            continue
+        # Bound the transfer search, not the time spent in D04M02.
+        if not points and f-west_cut >= 35*30:
+            break
+        name, marker = survey.reader.locate(frame[:, :256], frame[:, 256:], right_edge=RIGHT_EDGE)
         if len(route) < len(wanted):
             if name in (None, "dark", route[-1][0] if route else "F06"):
                 continue
@@ -80,11 +85,22 @@ def hall_frames(survey, frames, west_cut, limit=210):
             if name != "D04M02":
                 break
             points[f] = marker
-            if f - route[-1][1] >= limit:
+            if limit is not None and f - route[-1][1] >= limit:
                 break
     if not points:
         raise Unresolved("missing_hall_transfer")
     return route, points
+
+
+def image_hits(hits):
+    return [dict(foot=tuple(h['foot']), species=h['species'], xywh=tuple(h.get('xywh', ())))
+            for h in hits]
+
+
+def dense_samples(frames, samples, matcher, species):
+    """Fill in the intervening frames without changing the 10 Hz control."""
+    return {f: samples[f] if f in samples else image_hits(matcher.locate(frames[f, :, 256:], species))
+            for f in range(min(samples), max(samples)+1)}
 
 
 def sightings(frames, points, matcher, species, *, samples=None):
@@ -95,8 +111,7 @@ def sightings(frames, points, matcher, species, *, samples=None):
     for f in points:
         hits = matcher.locate(frames[f, :, 256:], species)
         if samples is not None:
-            samples[f] = [dict(foot=tuple(h['foot']), species=h['species'], xywh=tuple(h.get('xywh', ())))
-                          for h in hits]
+            samples[f] = image_hits(hits)
         tracks.assign(f / 30, hits)
         for h in hits:
             sp = h["species"]
@@ -111,27 +126,31 @@ def sightings(frames, points, matcher, species, *, samples=None):
     return events
 
 
-def compare_tracks(info, model, initial, lanes, samples, events, start, offset, frames, first, end):
-    # Both runs must have the same endpoint, even for an unlabelled fragment.
+def compare_tracks(info, model, initial, lanes, samples, events, start, offset, frames, first, end,
+                   *, dense=None):
+    # All runs must have the same endpoint, even for an unlabelled fragment.
+    checkpoints = {f+offset for f in events if f <= end} | {end+offset}
+
+    def run(hits, **options):
+        try:
+            return solve_tracks(model, initial, lanes, hits, checkpoints, start, project, **options)
+        except Unresolved as exc:
+            return dict(status='UNRESOLVED', reason=str(exc))
+
     hits = {f+offset: h for f, h in samples.items() if f <= end}
-    checkpoints = {f+offset for f in events} or {end+offset}
-    try:
-        info['tracked'] = solve_tracks(model, initial, lanes, hits, checkpoints, start, project)
-    except Unresolved as exc:
-        info['tracked'] = dict(status='UNRESOLVED', reason=str(exc))
-        return
-    if info['tracked']['status'] != 'SUPPORTED':
+    tracked = info['tracked'] = run(hits)
+    if dense is not None:
+        # The additional frames can reveal a short fragment OR a conflicting
+        # template on a previously accepted one. Never intersect marginal ATs.
+        info['dense'] = run({f+offset: h for f, h in dense.items() if f <= end})
+    if tracked['status'] != 'SUPPORTED':
         return
     evidence = measure(frames[first:end+1, :, 256:], first+offset, fragments(hits))
     windows = {i: p['window'] for i, p in evidence.items() if p['status'] == 'candidate'}
     pulse = info['pulse'] = dict(conditional=True, offline=True, images_through=end+offset,
                                  evidence=evidence, status='NO_EVIDENCE')
     if windows:
-        try:
-            pulse.update(solve_tracks(model, initial, lanes, hits, checkpoints, start, project,
-                                      windows=windows))
-        except Unresolved as exc:
-            pulse.update(status='UNRESOLVED', reason=str(exc))
+        pulse.update(run(hits, windows=windows))
 
 
 def proposals(assets, points, end, entry, args):
@@ -148,7 +167,9 @@ def proposals(assets, points, end, entry, args):
         cues.append(Cue(f, pin, None, None))
     if sum(c.pin is not None for c in cues) < 3:
         raise Unresolved("missing_hall_pins")
-    paths, _ = infer(cues, entry, scale, assets, biases=(0,), beam=args.beam, width=args.width)
+    # Rank turns through the next two 10 Hz marker samples within this clip.
+    paths, _ = infer(cues, entry, scale, assets, biases=(0,), beam=args.beam, width=args.width,
+                     pad_preview=0 if args.hall_first_only else 6)
     if not paths:
         raise Unresolved("no_hall_trajectory")
     return paths
@@ -174,8 +195,7 @@ def continue_route(args, row, survey, atlas, models, rows, report, entry, box, m
     cut = report["cuts"][-1]["f"]
     # Use the same integer-second decoding origin relative to the 30 Hz grid.
     offset = (cut // 30) * 30
-    frames = decode(args.video, start + offset // 30, start + offset // 30 + 35)
-    route, points = hall_frames(survey, frames, cut - offset, limit=args.hall_horizon or 210)
+    frames, route, points = decode(survey, args.video, start + offset // 30, cut - offset, args.hall_horizon)
     if args.hall_horizon is not None and max(points)-min(points) != args.hall_horizon:
         raise Unresolved('short_hall_horizon')
     info = row["hall"] = dict(route=[(k, f + offset) for k, f in route])
@@ -198,18 +218,15 @@ def continue_route(args, row, survey, atlas, models, rows, report, entry, box, m
     allowed = {sp for group in model.groups for sp, weight in group["entries"] if weight}
     samples = {} if not args.hall_first_only else None
     events = sightings(frames, points, matcher, allowed, samples=samples)
-    # A fixed horizon advances both answers to the same time without any
-    # later marker or image. Empty ticks do not imply an empty field.
-    if events and args.hall_horizon is not None:
-        events.setdefault(max(points), [])
+    # The control's first sighting per species must not truncate the track
+    # evidence. Advance to the last in-room sample even across a quiet tail.
+    dense = dense_samples(frames, samples, matcher, allowed) if samples else None
+    if not events and not (samples and (fragments(samples) or fragments(dense))):
+        raise Unresolved('no_repeated_hall_match')
+    end = max(events) if args.hall_first_only and args.hall_horizon is None else max(points)
+    info['images_through'] = end + offset
     if events:
-        end = max(events)
-    else:
-        # Geometry can still be used when no label was ever confirmed.
-        geometry = fragments(samples) if samples else {}
-        if not geometry:
-            raise Unresolved("no_repeated_hall_match")
-        end = max(points) if args.hall_horizon is not None else max(geometry)
+        events.setdefault(end, [])
     (target,) = (e for e in survey.assets.entries["D04M02"] if e["source"] == "D04M01")
     paths = proposals(survey.assets, points, end, target, args)
     # Absolute frame labels across maps, including the deferred birth reads.
@@ -219,7 +236,9 @@ def continue_route(args, row, survey, atlas, models, rows, report, entry, box, m
         i: {Field(clock=c): root for c, _ in clock_cells(model.groups, [33] * len(seq))}
         for i, seq in lanes.items()
     }
-    initial = rows
+    if samples is not None:
+        compare_tracks(info, model, rows, lanes, samples, events, start, offset, frames, min(points), end,
+                       dense=dense)
     info["cuts"] = []
     last = -1
     for local, obs in events.items():
@@ -256,5 +275,3 @@ def continue_route(args, row, survey, atlas, models, rows, report, entry, box, m
             current=list(numbers(current)),
             count=current.bit_count(),
         )
-    if samples is not None:
-        compare_tracks(info, model, initial, lanes, samples, events, start, offset, frames, min(points), end)

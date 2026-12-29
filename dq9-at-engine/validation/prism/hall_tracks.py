@@ -213,12 +213,12 @@ def solve(model, initial, lanes, samples, checkpoints, start, project, *, window
                     bound[lane] = kept
             following = bound
         current = bits_of(following)
-        if labels or f in checkpoints or not current:
-            unknown = {p.track: predictions(model, following, p.track) for p in feet if p.track not in identified}
-            report['cuts'].append(dict(
-                f=f, through=round(start+f/30, 3), before_label=before.bit_count(), labels=evidence,
-                unlabelled=unknown, nodes=node_support(model, following),
-                **summary(current), retrospective=project(following)))
+        unknown = {p.track: predictions(model, following, p.track) for p in feet if p.track not in identified}
+        report['cuts'].append(dict(
+            f=f, through=round(start+f/30, 3), tracks=[p.track for p in feet],
+            before_label=before.bit_count(), labels=evidence,
+            unlabelled=unknown, nodes=node_support(model, following),
+            **summary(current), retrospective=project(following)))
         if not current:
             report.update(status='CONTRADICTION', failed_at=f, failed_stage='label' if before else 'position')
             return report

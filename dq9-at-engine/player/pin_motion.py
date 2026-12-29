@@ -161,11 +161,11 @@ def extend(parent, cues, begin, end, bias, key, scale, table, exit_box, height, 
     return Path(parent.start, bias, score, parent.poses+tuple(poses), parent.commands+tuple(commands))
 
 
-def diverse(paths, limit):
+def diverse(paths, limit, *, rank=lambda p: p.score):
     # Near-identical endings otherwise spend the entire beam on the last
     # unobserved key. This is ranking only: do not merge their field states.
     selected, rest, seen = [], [], set()
-    for path in sorted(paths, key=lambda p: p.score):
+    for path in sorted(paths, key=rank):
         key = path.start, tuple((p.x//512, p.z//512) for p in path.poses[::32])
         if key in seen:
             rest.append(path)
@@ -177,12 +177,15 @@ def diverse(paths, limit):
     return selected+rest[:limit-len(selected)]
 
 
-def infer(cues, entry, scale, assets, *, biases, width=12, beam=64, exit_box=None, cadence=None):
+def infer(cues, entry, scale, assets, *, biases, width=12, beam=64, exit_box=None, cadence=None,
+          pad_preview=0):
     """Offline proposals. Bound paths, never AT bits. Return pruning stats."""
     if not 1 <= width <= beam or not cues or not biases:
         raise ValueError('empty domain or invalid beam')
     if any(a.f+1 != b.f for a, b in zip(cues, cues[1:])):
         raise ValueError('nonconsecutive pin samples')
+    if pad_preview and (pad_preview < 0 or exit_box or any(c.angle is not None for c in cues)):
+        raise ValueError('pad preview requires a pad-only clip without exit search')
     origin = Pose.entrance(entry)
     table = assets.sincos
     # A brief gesture can precede the first readable map. The first input
@@ -214,7 +217,16 @@ def infer(cues, entry, scale, assets, *, biases, width=12, beam=64, exit_box=Non
                     candidates.append(child)
                 elif not any(c.pin is not None for c in cues[child.contact-cues[0].f+9:]):
                     completed.append(child)
-        frontier = candidates if defer else diverse(candidates, beam)
+        if pad_preview and end < len(cues):
+            # With sparse pins the latch/turn can delay any visible motion
+            # beyond this block. Rank using the same loss on a short hold;
+            # keep only the original prefix, not the preview poses or cost.
+            def preview(path):
+                return extend(path, cues, end, min(end+pad_preview, len(cues)), path.bias,
+                              path.commands[-1], scale, table, None, entry['raw'][1], cadence).score
+            frontier = diverse(candidates, beam, rank=preview)
+        else:
+            frontier = candidates if defer else diverse(candidates, beam)
         pruned += len(candidates)-len(frontier)
     if exit_box:
         frontier = completed

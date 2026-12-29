@@ -34,7 +34,8 @@ class HallTrackTests(unittest.TestCase):
         args = ['rom', 'enc', 'dir', 'video', 'out', '--hall-bank', 'bank']
         self.assertIsNone(parse_args(args).hall_horizon)
         self.assertEqual(parse_args(args+['--hall-horizon', '150']).hall_horizon, 150)
-        for n in (0, 4, 213):
+        self.assertEqual(parse_args(args+['--hall-horizon', '450']).hall_horizon, 450)
+        for n in (-3, 0, 4, 451):
             with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 parse_args(args+['--hall-horizon', str(n)])
 
@@ -88,6 +89,56 @@ class HallTrackTests(unittest.TestCase):
         self.assertTrue(end)
         expected, _ = self.ref.join({Field(): self.bits}, self.steps, P, labels)
         self.assertEqual(expand(end), expected)
+
+    def test_same_species_after_seven_seconds_keeps_first_read_and_advances_silent_tail(self):
+        from .route_chain import compare_tracks
+        import numpy as np
+        # The first enemy binds at S. Only M fits the second, much closer
+        # sighting. Both must have been drawn as 56 on a single history.
+        ticks = {i: replace(step(i, WEST if i <= 20 else NORTH), pts=i,
+                            generate=i <= 26 or 227 <= i <= 240, move=i <= 26 or 227 <= i <= 240,
+                            pickup=(2,) if i == 249 else (0,)) for i in range(1, 250)}
+        samples = {f: [hit(36, 56)] for f in (20, 23, 26)}
+        samples.update({f: [hit(94, 56)] for f in (240, 243, 246)})
+        def run():
+            info = {}
+            compare_tracks(info, self.slide, {0: self.root}, {0: ticks}, samples, {26: []},
+                           0, 0, np.empty((250, 0, 0)), 0, 249)
+            return info
+        info = run()
+        tr = info['tracked']
+        self.assertEqual(tr['status'], 'SUPPORTED')
+        self.assertEqual([c['f'] for c in tr['cuts']], [20, 23, 26, 240, 243, 246, 249])
+        self.assertEqual(tr['cuts'][-1]['tracks'], [])
+        self.assertLess(tr['cuts'][-2]['count'], tr['cuts'][-2]['before_label'])
+        expected = (self.bits << 5) & self.slide.species[12, 56] & (self.slide.species[12, 56] << 3)
+        self.assertEqual(tr['current'], list(numbers(expected << 2)))
+
+        # No automatic relaxation of an inconsistent first label.
+        samples.update({f: [hit(36, 99)] for f in (20, 23, 26)})
+        info = run()
+        self.assertEqual(info['tracked']['status'], 'CONTRADICTION')
+        self.assertNotIn('current', info['tracked'])
+        self.assertEqual(info['tracked']['failed_at'], 26)
+
+    def test_dense_short_fragment_is_independent_of_sparse_result(self):
+        import numpy as np
+        from .route_chain import compare_tracks, dense_samples
+        frames = np.zeros((29, 1, 512), dtype=np.uint8)
+        frames[:, 0, 256] = np.arange(len(frames))
+        def locate(image, allowed):
+            self.assertIn(image[0, 0], (20, 21, 23, 24, 26, 27))
+            return [hit(36, 56)] if image[0, 0] <= 21 else []
+        sparse = {f: [hit(36, 56)] if f == 22 else [] for f in (19, 22, 25, 28)}
+        dense = dense_samples(frames, sparse, SimpleNamespace(locate=locate), {56})
+        self.assertEqual(fragments(sparse), {})
+        ticks = {i: replace(step(i), pts=i) for i in range(1, 29)}
+        info = {}
+        compare_tracks(info, self.slide, {0: self.root}, {0: ticks}, sparse, {}, 0, 0,
+                       frames, 19, 28, dense=dense)
+        self.assertEqual(info['tracked']['status'], 'UNRESOLVED')
+        self.assertEqual(info['dense']['fragments'][1]['confirmed'], 22)
+        self.assertEqual(info['dense']['current'], list(numbers((self.bits << 2) & self.slide.species[12, 56])))
 
     def test_same_endpoint_and_no_prediction_as_evidence(self):
         ticks = {i: replace(step(i), pts=i) for i in range(1, 27)}

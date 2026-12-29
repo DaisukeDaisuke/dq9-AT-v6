@@ -45,6 +45,13 @@ def calibrate(videos, out):
                 raise ValueError(f"short calibration clip: {dest}")
 
 
+def hall_result(passage):
+    # New reports keep the first-per-species control at the top level for
+    # compatibility. Never count it as a success if continued tracking fails.
+    hall = passage.get('hall', {})
+    return hall.get('tracked', hall)
+
+
 def report(out):
     totals = dict(
         passages=0,
@@ -85,7 +92,7 @@ def report(out):
                     totals["matched"] += 1
                     totals["old_matched_count"] += b["count"]
                     totals["linked_matched_count"] += p["count"]
-            hall = p.get("hall", {})
+            hall = hall_result(p)
             if hall.get("status") == "SUPPORTED":
                 last = hall["cuts"][-1]
                 after = last["retrospective"]["west_cut"]["count"]
@@ -105,14 +112,14 @@ def report(out):
             )
             if "axis_retry" in p:
                 trial = p['axis_retry']
-                later = trial.get('hall', {})
+                later = hall_result(trial)
                 totals['axis_retries'] += 1
                 totals['retry_west_supported'] += trial['status'] == 'SUPPORTED'
                 totals['retry_hall_supported'] += later.get('status') == 'SUPPORTED'
                 print('  conditional:', trial.get('count',trial['status']), later.get('status','not reached'))
             if "first_position_control" in p:
                 control = p["first_position_control"]
-                later = control.get("hall", {})
+                later = hall_result(control)
                 totals["controls"] += 1
                 totals["control_west_supported"] += control["status"] == "SUPPORTED"
                 totals["control_hall_supported"] += later.get("status") == "SUPPORTED"
