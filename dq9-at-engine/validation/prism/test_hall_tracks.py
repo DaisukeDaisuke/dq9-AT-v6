@@ -114,12 +114,25 @@ class HallTrackTests(unittest.TestCase):
         expected = (self.bits << 5) & self.slide.species[12, 56] & (self.slide.species[12, 56] << 3)
         self.assertEqual(tr['current'], list(numbers(expected << 2)))
 
-        # No automatic relaxation of an inconsistent first label.
+        self.assertNotIn('label_probe', info)
+        # The diagnostic must preserve the strict failure, all positions,
+        # and the second label, even though the species was withheld once.
         samples.update({f: [hit(36, 99)] for f in (20, 23, 26)})
         info = run()
         self.assertEqual(info['tracked']['status'], 'CONTRADICTION')
         self.assertNotIn('current', info['tracked'])
         self.assertEqual(info['tracked']['failed_at'], 26)
+        probe = info['label_probe']
+        self.assertTrue(probe['conditional'])
+        self.assertEqual((probe['withheld_at'], probe['track'], probe['observed']), (26, 1, 99))
+        self.assertEqual([c['tracks'] for c in probe['cuts']], [[1]]*3 + [[2]]*3 + [[]])
+        self.assertEqual(probe['cuts'][-2]['labels'][0]['observed'], 56)
+        self.assertEqual(probe['current'], list(numbers(((self.bits << 5) & self.slide.species[12, 56]) << 2)))
+
+        samples.update({f: [hit(94, 99)] for f in (240, 243, 246)})
+        failed = run()['label_probe']
+        self.assertEqual((failed['status'], failed['failed_at']), ('CONTRADICTION', 246))
+        self.assertNotIn('current', failed)
 
     def test_dense_short_fragment_is_independent_of_sparse_result(self):
         import numpy as np

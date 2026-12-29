@@ -143,6 +143,11 @@ def compare_tracks(info, model, initial, lanes, samples, events, start, offset, 
         # The additional frames can reveal a short fragment OR a conflicting
         # template on a previously accepted one. Never intersect marginal ATs.
         info['dense'] = run({f+offset: h for f, h in dense.items() if f <= end})
+    if tracked.get('failed_stage') == 'label' and len(tracked['cuts'][-1]['labels']) == 1:
+        # One diagnostic replay, never a replacement for the strict answer.
+        label, = tracked['cuts'][-1]['labels']
+        probe = info['label_probe'] = dict(conditional=True, withheld_at=tracked['failed_at'], **label)
+        probe.update(run(hits, withhold=label['track']))
     if tracked['status'] != 'SUPPORTED':
         return
     evidence = measure(frames[first:end+1, :, 256:], first+offset, fragments(hits))

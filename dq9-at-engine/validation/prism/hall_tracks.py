@@ -157,7 +157,7 @@ def restrict_births(rows, windows):
     return kept, check
 
 
-def solve(model, initial, lanes, samples, checkpoints, start, project, *, windows=None):
+def solve(model, initial, lanes, samples, checkpoints, start, project, *, windows=None, withhold=None):
     """Same entrance and trajectory proposals as the first-per-species control.
 
     Times are absolute within the clip. All cuts are retrospective: a fragment
@@ -168,6 +168,10 @@ def solve(model, initial, lanes, samples, checkpoints, start, project, *, window
     events = fragments({f: hits for f, hits in samples.items() if f <= end})
     if not events:
         raise Unresolved('no_confirmed_hall_fragment')
+    if withhold is not None:
+        # Mask only the label after linking. Keep all feet and track IDs.
+        events = {f: [replace(p, label=0) if p.track == withhold else p for p in feet]
+                  for f, feet in events.items()}
     report = dict(offline=True, images_through=end, samples=sum(map(len, events.values())), fragments={}, cuts=[])
     for f, feet in events.items():
         for foot in feet:

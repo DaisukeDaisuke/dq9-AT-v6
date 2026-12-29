@@ -390,7 +390,7 @@ def main(*, review=None):
                 hall = branch['hall']
                 print(label, 'D04M02 control', hall['status'], hall.get('count',hall.get('reason','')),flush=True)
                 for method, title in [('tracked', 'tracks 10 Hz'), ('dense', 'tracks 30 Hz'),
-                                      ('pulse', 'pulse (conditional)')]:
+                                      ('label_probe', 'label probe (conditional)'), ('pulse', 'pulse (conditional)')]:
                     if method in hall:
                         tr = hall[method]
                         print(label, 'D04M02', title, tr['status'],
